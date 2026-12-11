@@ -33,9 +33,17 @@ use std::{collections::BTreeSet, fs};
 /// LIEF-based static inspection and editing for all three formats.
 pub struct LiefBackend;
 
+// LIEF reports internal diagnostics directly to stderr. Libferry reports
+// actionable errors through Result and re-parses edited files to verify them.
+fn configure_lief_logging() {
+    static LOGGING: std::sync::Once = std::sync::Once::new();
+    LOGGING.call_once(lief::logging::disable);
+}
+
 /// Data mappings are for resources, not a way to bypass native verification.
 /// LIEF identifies native files by their contents, independent of extension.
 pub(crate) fn validate_data(path: &Path) -> Result<()> {
+    configure_lief_logging();
     if path.to_str().is_none() {
         return Err(Error::new("LIEF requires a UTF-8 data path"));
     }
@@ -81,6 +89,7 @@ fn write_lief_result(path: &Path, target: Target, bytes: Vec<u8>) -> Result<()> 
 }
 
 fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
+    configure_lief_logging();
     if path.to_str().is_none() {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
@@ -588,6 +597,7 @@ use lief::{
 };
 
 pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
+    configure_lief_logging();
     if path.to_str().is_none() {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
@@ -894,6 +904,7 @@ fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> 
 }
 
 fn parse_macho(path: &Path, target: Target) -> Result<(macho::FatBinary, macho::Binary, bool)> {
+    configure_lief_logging();
     if path.to_str().is_none() {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }

@@ -328,3 +328,28 @@ destination = "resources/resource.db"
         fs::remove_file(&plan).unwrap();
     }
 }
+
+#[test]
+fn macho_plan_has_no_lief_stderr_noise() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/osx-x64")
+        .canonicalize()
+        .unwrap();
+    let result = invoke(&[
+        "plan",
+        "--target",
+        "osx-x64",
+        "--seed",
+        s(&fixture.join("liba.dylib")),
+        "--search-root",
+        s(&fixture),
+        "--output",
+        s(&root.join("bundle")),
+        "--plan-file",
+        s(&root.join("plan.json")),
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("Can't read value at offset"));
+}
