@@ -57,10 +57,11 @@ impl SigningBackend for AppleSigner {
             });
         }
         if !problems.is_empty() {
-            return Err(crate::model::Error::new(format!(
-                "invalid or absent Mach-O signature for {}: {problems:?}",
-                path.display()
-            )));
+            let mut error = crate::model::Error::new(format!(
+                "invalid or absent Mach-O signature: {problems:?}"
+            ));
+            error.0.binary = Some(path.to_path_buf());
+            return Err(error);
         }
         Ok(())
     }

@@ -519,7 +519,13 @@ pub fn plan(config: &Config) -> Result<Plan> {
         let sign = metadata.requires_signing(&edits);
         if sign && metadata.signature == crate::model::SignatureState::Invalid {
             let mut diagnostic = resolve::contextual(
-                Error::new("invalid Mach-O signature will be replaced with an ad-hoc signature"),
+                Error::new(format!(
+                    "invalid Mach-O signature will be replaced with an ad-hoc signature: {}",
+                    metadata
+                        .signature_error
+                        .as_deref()
+                        .unwrap_or("verification failed")
+                )),
                 &config,
                 source,
                 None,

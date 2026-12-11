@@ -246,6 +246,7 @@ fn inspect_binary(binary: &elf::Binary, path: &Path, target: Target) -> Result<B
         rpath,
         runpath,
         signature: SignatureState::NotApplicable,
+        signature_error: None,
     })
 }
 
@@ -710,6 +711,7 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
         rpath: vec![],
         runpath: None,
         signature,
+        signature_error: None,
     })
 }
 
@@ -1003,14 +1005,15 @@ fn inspect_macho(
         .map(|s| format!("{}:{}", s.library_ordinal(), s.name()))
         .collect();
     imported_symbols.sort();
-    let signature = if binary.code_signature().is_none() {
-        SignatureState::Absent
+    let (signature, signature_error) = if binary.code_signature().is_none() {
+        (SignatureState::Absent, None)
     } else if fat {
-        SignatureState::Present
-    } else if AppleSigner.verify(path).is_ok() {
-        SignatureState::Valid
+        (SignatureState::Present, None)
     } else {
-        SignatureState::Invalid
+        match AppleSigner.verify(path) {
+            Ok(()) => (SignatureState::Valid, None),
+            Err(error) => (SignatureState::Invalid, Some(error.0.message)),
+        }
     };
     Ok(BinaryMetadata {
         format: BinaryFormat::MachO,
@@ -1024,6 +1027,7 @@ fn inspect_macho(
         rpath: binary.rpaths().map(|r| r.path()).collect(),
         runpath: None,
         signature,
+        signature_error,
     })
 }
 
@@ -1106,6 +1110,7 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
     let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
     let actual = inspect_macho(&actual_binary, actual_fat, path, target)?;
     expected.signature = actual.signature;
+    expected.signature_error = actual.signature_error.clone();
     if actual != expected || exported(&actual_binary) != original_exports {
         return Err(binary_error(
             path,

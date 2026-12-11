@@ -231,9 +231,24 @@ pub fn apply(plan: &Plan) -> Result<()> {
             let mut expected = metadata;
             AppleSigner.sign_ad_hoc(&staged)?;
             expected.signature = crate::model::SignatureState::Valid;
-            if LiefBackend.inspect(&staged, plan.target)? != expected {
+            expected.signature_error = None;
+            let actual = LiefBackend.inspect(&staged, plan.target)?;
+            if actual.signature != expected.signature {
+                return Err(output_relative(
+                    Error::new(format!(
+                        "Mach-O signature did not verify for {}: {}",
+                        file.destination,
+                        actual
+                            .signature_error
+                            .as_deref()
+                            .unwrap_or("invalid or absent signature")
+                    )),
+                    staging.path(),
+                ));
+            }
+            if actual != expected {
                 return Err(Error::new(format!(
-                    "Mach-O signing changed binary metadata or signature did not verify: {}",
+                    "Mach-O signing changed binary metadata: {}",
                     file.destination
                 )));
             }

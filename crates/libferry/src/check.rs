@@ -200,9 +200,15 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                     }
                     BinaryFormat::Pe => {}
                     BinaryFormat::MachO => {
-                        if metadata.fat_input || metadata.signature != SignatureState::Valid {
+                        if metadata.fat_input {
+                            return Err(Error::new("Mach-O bundle requires thin binaries"));
+                        }
+                        if metadata.signature != SignatureState::Valid {
                             return Err(Error::new(
-                                "Mach-O bundle requires thin binaries with valid signatures",
+                                metadata
+                                    .signature_error
+                                    .as_deref()
+                                    .unwrap_or("Mach-O bundle requires a valid signature"),
                             ));
                         }
                         for path in &metadata.rpath {

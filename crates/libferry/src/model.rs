@@ -224,6 +224,9 @@ pub struct BinaryMetadata {
     /// ELF DT_RUNPATH, distinguishing absence from an empty entry.
     pub runpath: Option<Vec<String>>,
     pub signature: SignatureState,
+    /// Verification diagnostic when a Mach-O signature is invalid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_error: Option<String>,
 }
 
 impl BinaryMetadata {

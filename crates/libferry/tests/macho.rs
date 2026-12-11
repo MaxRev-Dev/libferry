@@ -267,6 +267,15 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
             .signature,
         SignatureState::Invalid
     );
+    use libferry::{SigningBackend, sign::AppleSigner};
+    let reason = AppleSigner.verify(&source).unwrap_err().0.message;
+    let invalid_report = check(&config).unwrap();
+    assert!(
+        invalid_report
+            .findings
+            .iter()
+            .any(|finding| finding.message.contains(&reason))
+    );
     config.seeds[0].path = source.clone();
     config.output = root.join("repaired");
     let bundle = plan(&config).unwrap();
@@ -278,6 +287,7 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
             && warning.target == Some(Target::OsxArm64)
             && warning.message.contains("invalid Mach-O signature")
             && warning.message.contains("ad-hoc")
+            && warning.message.contains(&reason)
     }));
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success);
