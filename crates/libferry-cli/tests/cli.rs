@@ -96,7 +96,7 @@ fn cli_workflow_is_deterministic_and_standalone() {
         s(&moved),
         "--json",
     ]);
-    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(String::from_utf8_lossy(&result.stdout).contains("libb.so.1"));
     let result = invoke(&["check", "--target", "linux-arm64", "--output", s(&moved)]);
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -352,4 +352,41 @@ fn macho_plan_has_no_lief_stderr_noise() {
     ]);
     assert!(result.status.success(), "{result:?}");
     assert!(!String::from_utf8_lossy(&result.stderr).contains("Can't read value at offset"));
+}
+
+#[test]
+fn stale_plan_apply_exits_one_without_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64");
+    let input = root.join("input");
+    fs::create_dir(&input).unwrap();
+    for entry in fs::read_dir(fixtures).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), input.join(entry.file_name())).unwrap();
+    }
+    let seed = input.join("liba.so");
+    let output = root.join("bundle");
+    let plan = root.join("plan.json");
+    success(&[
+        "plan",
+        "--target",
+        "linux-arm64",
+        "--seed",
+        s(&seed),
+        "--search-root",
+        s(&input),
+        "--output",
+        s(&output),
+        "--plan-file",
+        s(&plan),
+    ]);
+    let mut bytes = fs::read(&seed).unwrap();
+    bytes.push(0);
+    fs::write(seed, bytes).unwrap();
+    let result = invoke(&["apply", "--plan-file", s(&plan)]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("stale source"));
+    assert!(!output.exists());
 }
