@@ -165,6 +165,7 @@ pub enum FileKind {
 pub enum ImportKind {
     Normal,
     Delay,
+    Forward,
     Weak,
     ReExport,
     Upward,

@@ -597,3 +597,137 @@ fn overlay_stays_at_original_offset_and_blocks_new_section() {
             .ends_with(b"fixture overlay bytes")
     );
 }
+
+fn forwarder_setup(root: &Path) -> Config {
+    let config = setup(root);
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/binaries/win-forwarder/b-dependency.dll"),
+        root.join("input/b-dependency.dll"),
+    )
+    .unwrap();
+    config
+}
+
+// Read forwarded entries independently from the export address table. The
+// Windows loader treats an RVA as a forwarder only inside the export range.
+fn forwarder_strings(path: &Path) -> Vec<String> {
+    let bytes = fs::read(path).unwrap();
+    let (_, opt, _, _) = header_offsets(&bytes);
+    let rva = u32_at(&bytes, opt + 112);
+    let size = u32_at(&bytes, opt + 116);
+    let export = rva_offset(&bytes, rva);
+    let eat = rva_offset(&bytes, u32_at(&bytes, export + 28));
+    let mut strings = Vec::new();
+    for i in 0..u32_at(&bytes, export + 20) as usize {
+        let function = u32_at(&bytes, eat + 4 * i);
+        if (rva..rva + size).contains(&function) {
+            let at = rva_offset(&bytes, function);
+            let str = bytes[at..].split(|b| *b == 0).next().unwrap();
+            strings.push(String::from_utf8(str.to_vec()).unwrap());
+        }
+    }
+    strings.sort();
+    strings
+}
+
+#[test]
+fn forwarder_only_dependencies_are_required_by_plan_and_check() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let config = forwarder_setup(&root);
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files.len(), 3);
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success);
+    fs::remove_file(config.output.join("c-dependency.dll")).unwrap();
+    let report = check(&config).unwrap();
+    assert!(!report.success);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.dependency.as_deref() == Some("c-dependency.dll"))
+    );
+}
+
+#[test]
+fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
+    for (suffix, padding) in [(None, false), (Some("-test"), false), (Some("-test"), true)] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = forwarder_setup(&root);
+        let source = root.join("input/b-dependency.dll");
+        let original = forwarder_strings(&source);
+        assert!(original.contains(&"c-dependency.fixture_c".to_owned()));
+        assert!(original.contains(&"c-dependency.#1".to_owned()));
+        if padding {
+            block_section_header(&source, false);
+        }
+        let (target, forwarder) = if let Some(suffix) = suffix {
+            config.rename.mode = RenameMode::Suffix;
+            config.rename.suffix = Some(suffix.into());
+            ("c-dependency-test", "b-dependency-test.dll")
+        } else {
+            config.seeds.push(Seed {
+                path: root.join("input/c-dependency.dll"),
+                role: None,
+                destination: Some("c.dll".into()),
+            });
+            ("c", "b-dependency.dll")
+        };
+        let bundle = plan(&config).unwrap();
+        let entry = bundle
+            .files
+            .iter()
+            .find(|f| f.destination == forwarder)
+            .unwrap();
+        assert_eq!(
+            entry.edits.pe_backend,
+            Some(match (suffix, padding) {
+                (None, _) => PeEditBackend::InPlace,
+                (Some(_), false) => PeEditBackend::AppendedSection,
+                (Some(_), true) => PeEditBackend::SectionPadding,
+            })
+        );
+        apply(&bundle).unwrap();
+        let actual = forwarder_strings(&config.output.join(forwarder));
+        let expected: Vec<_> = original
+            .iter()
+            .map(|s| s.replace("c-dependency.", &format!("{target}.")))
+            .collect();
+        let mut expected = expected;
+        expected.sort();
+        assert_eq!(actual, expected);
+        assert!(check(&config).unwrap().success);
+        // Restore the old forwarder strings without restoring the target name.
+        let old_output = config.output.join(forwarder);
+        fs::copy(&source, &old_output).unwrap();
+        if suffix.is_some() {
+            use libferry::model::Edits;
+            LiefBackend
+                .edit(
+                    &old_output,
+                    Target::WinX64,
+                    &Edits {
+                        self_identity: Some(forwarder.to_owned()),
+                        pe_backend: Some(if padding {
+                            PeEditBackend::SectionPadding
+                        } else {
+                            PeEditBackend::AppendedSection
+                        }),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }
+        let report = check(&config).unwrap();
+        assert!(!report.success);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.dependency.as_deref() == Some("c-dependency.dll"))
+        );
+    }
+}

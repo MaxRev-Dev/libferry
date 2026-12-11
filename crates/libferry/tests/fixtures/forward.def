@@ -1,0 +1,6 @@
+LIBRARY b-dependency.dll
+EXPORTS
+fixture_b = c-dependency.fixture_c
+fixture_by_ordinal = c-dependency.#1
+fixture_system = KERNEL32.Sleep
+fixture_api = api-ms-win-core-synch-l1-2-0.Sleep

@@ -94,19 +94,89 @@ fn name_patch(bytes: &mut [u8], binary: &pe::Binary, rva: u32, old: &str, new: &
     Ok(())
 }
 
-// Each field is the 4-byte RVA of a name in an existing import, delay
-// import or export descriptor. No import table or code is relocated.
-struct NameEdit<'a> {
-    field: usize,
-    old: String,
-    new: &'a str,
+/// A forwarder is encoded as MODULE.symbol or MODULE.#ordinal, where
+/// Windows resolves the module by appending .dll.
+pub(crate) fn forward_library(module: &str) -> Result<String> {
+    crate::plan::flat_name(module)?;
+    if module.contains('.') || !module.is_ascii() {
+        return Err(Error::new(format!(
+            "unsupported PE forwarder module {module:?}"
+        )));
+    }
+    Ok(format!("{module}.dll"))
 }
 
-fn name_edits<'a>(
-    bytes: &[u8],
-    binary: &pe::Binary,
-    edits: &'a Edits,
-) -> Result<Vec<NameEdit<'a>>> {
+fn forward_module(name: &str) -> Result<&str> {
+    let stem = name
+        .get(..name.len().saturating_sub(4))
+        .filter(|_| name.to_ascii_lowercase().ends_with(".dll"))
+        .ok_or_else(|| Error::new("PE forwarder destination must have a .dll extension"))?;
+    forward_library(stem)?;
+    Ok(stem)
+}
+
+// Return editable forwarder strings from their EAT entries. A forwarder
+// must remain within the export data-directory RVA range after relocation.
+fn forwarder_edits(bytes: &[u8], binary: &pe::Binary, edits: &Edits) -> Result<Vec<NameEdit>> {
+    let Some(export) = binary.export() else {
+        return Ok(Vec::new());
+    };
+    let dir = binary.export_dir().ok_or_else(malformed)?;
+    let end = dir.rva().checked_add(dir.size()).ok_or_else(malformed)?;
+    let eat = name_offset(binary, export.export_addr_table_rva())?;
+    let mut result = Vec::new();
+    for entry in export.entries() {
+        let Some(fwd) = entry.forward_info() else {
+            continue;
+        };
+        let library = forward_library(&fwd.library)?;
+        let Some(edit) = edits
+            .imports
+            .iter()
+            .find(|e| e.kind == ImportKind::Forward && e.old_name == library)
+        else {
+            continue;
+        };
+        let index = u32::from(entry.ordinal())
+            .checked_sub(export.ordinal_base())
+            .ok_or_else(malformed)?;
+        if index >= export.export_addr_table_cnt() || fwd.function.is_empty() {
+            return Err(malformed());
+        }
+        let field = eat + index as usize * 4;
+        let rva = read_u32(bytes, field)?;
+        let old = format!("{}.{}", fwd.library, fwd.function);
+        if rva < dir.rva()
+            || rva
+                .checked_add(old.len() as u32 + 1)
+                .is_none_or(|r| r > end)
+        {
+            return Err(malformed());
+        }
+        let offset = name_offset(binary, rva)?;
+        if bytes.get(offset..offset + old.len()) != Some(old.as_bytes())
+            || bytes.get(offset + old.len()) != Some(&0)
+        {
+            return Err(malformed());
+        }
+        result.push(NameEdit {
+            field,
+            old,
+            new: format!("{}.{}", forward_module(&edit.new_name)?, fwd.function),
+        });
+    }
+    Ok(result)
+}
+
+// Each field is the 4-byte RVA of a name in an existing import, delay
+// import or export descriptor. No import table or code is relocated.
+struct NameEdit {
+    field: usize,
+    old: String,
+    new: String,
+}
+
+fn name_edits(bytes: &[u8], binary: &pe::Binary, edits: &Edits) -> Result<Vec<NameEdit>> {
     let mut result = Vec::new();
     for (index, import) in binary.imports().enumerate() {
         let old = import.name();
@@ -123,7 +193,7 @@ fn name_edits<'a>(
             result.push(NameEdit {
                 field,
                 old,
-                new: &e.new_name,
+                new: e.new_name.clone(),
             });
         }
     }
@@ -147,7 +217,7 @@ fn name_edits<'a>(
                 result.push(NameEdit {
                     field: start + index * 32 + 4,
                     old,
-                    new: &e.new_name,
+                    new: e.new_name.clone(),
                 });
             }
         }
@@ -162,7 +232,7 @@ fn name_edits<'a>(
         result.push(NameEdit {
             field,
             old: export.name(),
-            new: name,
+            new: name.clone(),
         });
     }
     // Always confirm the descriptor points to the exact string LIEF saw,
@@ -285,29 +355,72 @@ impl Layout {
     }
 }
 
-/// Append one read-only initialized-data section containing distinct names.
-/// Never move an existing section, overwrite occupied header bytes or
-/// displace overlay data.
-fn append_names(bytes: &mut Vec<u8>, layout: &Layout, pending: &[&NameEdit<'_>]) -> Result<bool> {
+// Ordinary strings can share storage. A relocated export directory is one
+// contiguous payload so every forwarded RVA remains within its range.
+struct Payload {
+    data: Vec<u8>,
+    fields: Vec<usize>,
+    alignment: u32,
+}
+
+fn name_payloads(pending: &[&NameEdit]) -> Vec<Payload> {
+    let mut names = BTreeMap::<&str, usize>::new();
+    let mut payloads = Vec::<Payload>::new();
+    for edit in pending {
+        let index = *names.entry(&edit.new).or_insert_with(|| {
+            let mut data = edit.new.as_bytes().to_vec();
+            data.push(0);
+            payloads.push(Payload {
+                data,
+                fields: Vec::new(),
+                alignment: 1,
+            });
+            payloads.len() - 1
+        });
+        payloads[index].fields.push(edit.field);
+    }
+    payloads
+}
+
+fn write_payloads(
+    bytes: &mut [u8],
+    payloads: &[Payload],
+    locations: &[(u32, usize)],
+) -> Result<()> {
+    for (payload, &(rva, offset)) in payloads.iter().zip(locations) {
+        bytes[offset..offset + payload.data.len()].copy_from_slice(&payload.data);
+        for &field in &payload.fields {
+            write_u32(bytes, field, rva)?;
+        }
+    }
+    Ok(())
+}
+
+/// Append one read-only initialized-data section. Never move an existing
+/// section, overwrite occupied header bytes or displace overlay data.
+fn append_names(
+    bytes: &mut Vec<u8>,
+    layout: &Layout,
+    payloads: &[Payload],
+) -> Result<Option<Vec<(u32, usize)>>> {
     let header = layout.header_end;
     if layout.sections.len() >= 96
         || header + SECTION_SIZE > layout.header_limit
         || bytes[header..header + SECTION_SIZE].iter().any(|b| *b != 0)
         || bytes.len() > layout.raw_end as usize
     {
-        return Ok(false);
+        return Ok(None);
     }
-    let mut payload = Vec::new();
-    let mut names = BTreeMap::new();
-    for edit in pending {
-        names.entry(edit.new).or_insert_with(|| {
-            let offset = payload.len();
-            payload.extend_from_slice(edit.new.as_bytes());
-            payload.push(0);
-            offset
-        });
+    let mut size = 0u32;
+    let mut offsets = Vec::new();
+    for payload in payloads {
+        size = align(size, payload.alignment)?;
+        offsets.push(size);
+        size = size
+            .checked_add(u32::try_from(payload.data.len()).map_err(|_| malformed())?)
+            .ok_or_else(malformed)?;
     }
-    let virtual_size = u32::try_from(payload.len()).map_err(|_| malformed())?;
+    let virtual_size = size;
     let raw_size = align(virtual_size, layout.file_alignment)?;
     let raw = align(layout.raw_end, layout.file_alignment)?;
     let rva = align(layout.image_end, layout.section_alignment)?;
@@ -321,7 +434,6 @@ fn append_names(bytes: &mut Vec<u8>, layout: &Layout, pending: &[&NameEdit<'_>])
         .checked_add(raw_size)
         .ok_or_else(malformed)?;
     bytes.resize(end as usize, 0);
-    bytes[raw as usize..raw as usize + payload.len()].copy_from_slice(&payload);
     bytes[header..header + 8].copy_from_slice(b".dllname");
     for (offset, value) in [
         (8, virtual_size),
@@ -336,28 +448,26 @@ fn append_names(bytes: &mut Vec<u8>, layout: &Layout, pending: &[&NameEdit<'_>])
     bytes[layout.opt - 18..layout.opt - 16].copy_from_slice(&count.to_le_bytes());
     write_u32(bytes, layout.opt + 8, initialized)?;
     write_u32(bytes, layout.opt + 56, image_end)?;
-    for edit in pending {
-        write_u32(
-            bytes,
-            edit.field,
-            rva.checked_add(names[edit.new] as u32)
-                .ok_or_else(malformed)?,
-        )?;
-    }
-    Ok(true)
+    let locations: Vec<_> = offsets
+        .into_iter()
+        .map(|offset| (rva + offset, (raw + offset) as usize))
+        .collect();
+    write_payloads(bytes, payloads, &locations)?;
+    Ok(Some(locations))
 }
 
 /// First-fit placement in zero-filled, file-backed read-only section tails.
 /// Compute every placement before making any change, so failure is a clean
 /// signal to try the last-resort LIEF rebuild.
-fn pad_names(bytes: &mut [u8], layout: &Layout, pending: &[&NameEdit<'_>]) -> Result<bool> {
+fn pad_names(
+    bytes: &mut [u8],
+    layout: &Layout,
+    payloads: &[Payload],
+) -> Result<Option<Vec<(u32, usize)>>> {
     let mut used = vec![0u32; layout.sections.len()];
-    let mut names = BTreeMap::new();
-    for edit in pending {
-        if names.contains_key(edit.new) {
-            continue;
-        }
-        let length = u32::try_from(edit.new.len() + 1).map_err(|_| malformed())?;
+    let mut locations = Vec::new();
+    for payload in payloads {
+        let length = u32::try_from(payload.data.len()).map_err(|_| malformed())?;
         let mut placed = None;
         for (index, section) in layout.sections.iter().enumerate() {
             if section.flags & DISALLOWED != 0
@@ -367,10 +477,13 @@ fn pad_names(bytes: &mut [u8], layout: &Layout, pending: &[&NameEdit<'_>]) -> Re
             {
                 continue;
             }
-            let start = section
-                .virtual_size
-                .checked_add(used[index])
-                .ok_or_else(malformed)?;
+            let start = align(
+                section
+                    .virtual_size
+                    .checked_add(used[index])
+                    .ok_or_else(malformed)?,
+                payload.alignment,
+            )?;
             let end = start.checked_add(length).ok_or_else(malformed)?;
             let next = layout
                 .sections
@@ -389,27 +502,107 @@ fn pad_names(bytes: &mut [u8], layout: &Layout, pending: &[&NameEdit<'_>]) -> Re
             {
                 continue;
             }
-            used[index] += length;
+            used[index] = end - section.virtual_size;
             placed = Some((section.rva + start, offset));
             break;
         }
         let Some(location) = placed else {
-            return Ok(false);
+            return Ok(None);
         };
-        names.insert(edit.new, location);
-    }
-    for (name, (_, offset)) in &names {
-        bytes[*offset..*offset + name.len()].copy_from_slice(name.as_bytes());
+        locations.push(location);
     }
     for (section, used) in layout.sections.iter().zip(used) {
         if used != 0 {
             write_u32(bytes, section.header + 8, section.virtual_size + used)?;
         }
     }
-    for edit in pending {
-        write_u32(bytes, edit.field, names[edit.new].0)?;
+    write_payloads(bytes, payloads, &locations)?;
+    Ok(Some(locations))
+}
+
+/// Move the complete export directory, rebasing the directory's RVA fields
+/// and the name/EAT pointers that address data inside it. Actual exported
+/// code/data RVAs stay unchanged. Tables outside the directory stay in place.
+fn relocate_export(
+    bytes: &mut [u8],
+    binary: &pe::Binary,
+    original_offset: usize,
+    (rva, offset): (u32, usize),
+    payload_size: usize,
+    forward_offsets: &[(usize, u32)],
+) -> Result<()> {
+    let dir = binary.export_dir().ok_or_else(malformed)?;
+    let export = binary.export().ok_or_else(malformed)?;
+    let size = dir.size() as usize;
+    let old_start = dir.rva();
+    let old_end = old_start.checked_add(dir.size()).ok_or_else(malformed)?;
+    // Ordinary long-name edits have already updated the original Name
+    // field. Copy the header/table bytes after those writes.
+    bytes.copy_within(original_offset..original_offset + size, offset);
+    let rebase = |value: u32| {
+        if (old_start..old_end).contains(&value) {
+            rva.checked_add(value - old_start).ok_or_else(malformed)
+        } else {
+            Ok(value)
+        }
+    };
+    for field in [12, 28, 32, 36] {
+        let value = rebase(read_u32(bytes, offset + field)?)?;
+        write_u32(bytes, offset + field, value)?;
     }
-    Ok(true)
+    let new_end = rva
+        .checked_add(u32::try_from(payload_size).map_err(|_| malformed())?)
+        .ok_or_else(malformed)?;
+    for (table, count, is_eat) in [
+        (
+            export.export_addr_table_rva(),
+            export.export_addr_table_cnt(),
+            true,
+        ),
+        (
+            export.names_addr_table_rva(),
+            export.names_addr_table_cnt(),
+            false,
+        ),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        let start = name_offset(binary, table)?;
+        for index in 0..count as usize {
+            let old_field = start + 4 * index;
+            let field = if (original_offset..original_offset + size).contains(&old_field) {
+                offset + old_field - original_offset
+            } else {
+                old_field
+            };
+            let old_value = read_u32(bytes, field)?;
+            let value = if let Some((_, relative)) =
+                forward_offsets.iter().find(|(f, _)| *f == old_field)
+            {
+                rva.checked_add(*relative).ok_or_else(malformed)?
+            } else {
+                rebase(old_value)?
+            };
+            if is_eat
+                && !(old_start..old_end).contains(&old_value)
+                && (rva..new_end).contains(&value)
+            {
+                return Err(Error::new(
+                    "relocated export directory overlaps a direct export RVA",
+                ));
+            }
+            write_u32(bytes, field, value)?;
+        }
+    }
+    let directory = optional(bytes)? + 112;
+    write_u32(bytes, directory, rva)?;
+    write_u32(
+        bytes,
+        directory + 4,
+        u32::try_from(payload_size).map_err(|_| malformed())?,
+    )?;
+    Ok(())
 }
 
 fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()> {
@@ -451,6 +644,13 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
                         && i.timestamp() == 0
                         && i.biat() == 0
                 }),
+                ImportKind::Forward => binary.export().is_some_and(|export| {
+                    export.entries().any(|entry| {
+                        entry.forward_info().is_some_and(|f| {
+                            forward_library(&f.library).is_ok_and(|name| name == e.old_name)
+                        })
+                    })
+                }),
                 _ => false,
             }
         {
@@ -484,11 +684,21 @@ fn prepare(
     }
     let mut bytes = fs::read(path).map_err(|e| io_error("read PE", path, e))?;
     let all = name_edits(&bytes, binary, edits)?;
+    let forwards = forwarder_edits(&bytes, binary, edits)?;
+    let mut long_forwards = Vec::new();
+    for edit in &forwards {
+        if edit.new.len() <= edit.old.len() {
+            let rva = read_u32(&bytes, edit.field)?;
+            name_patch(&mut bytes, binary, rva, &edit.old, &edit.new)?;
+        } else {
+            long_forwards.push(edit);
+        }
+    }
     let mut pending = Vec::new();
     for edit in &all {
         let rva = read_u32(&bytes, edit.field)?;
         if edit.new.len() <= edit.old.len() {
-            name_patch(&mut bytes, binary, rva, &edit.old, edit.new)?;
+            name_patch(&mut bytes, binary, rva, &edit.old, &edit.new)?;
         } else {
             pending.push(edit);
         }
@@ -513,15 +723,58 @@ fn prepare(
         write_u32(&mut bytes, offset, 0)?;
         write_u32(&mut bytes, offset + 4, 0)?;
     }
-    let selected = if pending.is_empty() {
+    let selected = if pending.is_empty() && long_forwards.is_empty() {
         PeEditBackend::InPlace
     } else {
         let layout = Layout::read(&bytes)?;
-        if append_names(&mut bytes, &layout, &pending)? {
-            PeEditBackend::AppendedSection
-        } else if pad_names(&mut bytes, &layout, &pending)? {
-            PeEditBackend::SectionPadding
+        let mut payloads = name_payloads(&pending);
+        let mut forward_offsets = Vec::new();
+        let mut original_offset = None;
+        if !long_forwards.is_empty() {
+            let dir = binary.export_dir().ok_or_else(malformed)?;
+            let start = name_offset(binary, dir.rva())?;
+            let end = dir
+                .rva()
+                .checked_add(dir.size().checked_sub(1).ok_or_else(malformed)?)
+                .ok_or_else(malformed)?;
+            if name_offset(binary, end)? != start + dir.size() as usize - 1 {
+                return Err(malformed());
+            }
+            original_offset = Some(start);
+            let mut data = bytes
+                .get(start..start + dir.size() as usize)
+                .ok_or_else(malformed)?
+                .to_vec();
+            for edit in long_forwards {
+                forward_offsets.push((
+                    edit.field,
+                    u32::try_from(data.len()).map_err(|_| malformed())?,
+                ));
+                data.extend_from_slice(edit.new.as_bytes());
+                data.push(0);
+            }
+            // Place this larger contiguous request first.
+            payloads.insert(
+                0,
+                Payload {
+                    data,
+                    fields: Vec::new(),
+                    alignment: 4,
+                },
+            );
+        }
+        let (selected, locations) = if let Some(locations) =
+            append_names(&mut bytes, &layout, &payloads)?
+        {
+            (PeEditBackend::AppendedSection, locations)
+        } else if let Some(locations) = pad_names(&mut bytes, &layout, &payloads)? {
+            (PeEditBackend::SectionPadding, locations)
         } else {
+            if original_offset.is_some() {
+                return Err(Error::new(
+                    "no PE name-section or padding space for longer forwarded exports",
+                ));
+            }
             if edits
                 .imports
                 .iter()
@@ -531,8 +784,19 @@ fn prepare(
                     "no PE name-section or padding space; longer delay imports are unsupported by the LIEF fallback",
                 ));
             }
-            PeEditBackend::LiefRebuild
+            (PeEditBackend::LiefRebuild, Vec::new())
+        };
+        if let Some(start) = original_offset {
+            relocate_export(
+                &mut bytes,
+                binary,
+                start,
+                locations[0],
+                payloads[0].data.len(),
+                &forward_offsets,
+            )?;
         }
+        selected
     };
     Ok((Some(selected), bytes))
 }

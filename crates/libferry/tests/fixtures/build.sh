@@ -59,11 +59,20 @@ build_pe() {
     rm -f "$out/chain.lib"
 }
 
+build_forwarder() {
+    local out="$fixtures/binaries/win-forwarder"
+    mkdir -p "$out"
+    zig cc -target x86_64-windows-gnu -Os -s -shared \
+        "$fixtures/forward.c" "$fixtures/forward.def" -o "$out/b-dependency.dll"
+    rm -f "$out/forward.lib"
+}
+
 build_elf linux-x64 x86_64-linux-gnu.2.35
 build_elf linux-arm64 aarch64-linux-gnu.2.35
 build_macho osx-x64 x86_64-macos
 build_macho osx-arm64 aarch64-macos
 build_pe
+build_forwarder
 
 mkdir -p binaries/osx-fat
 for name in liba.dylib libb.1.dylib libc-fixture.1.dylib fixture; do

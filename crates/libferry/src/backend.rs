@@ -538,6 +538,18 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
             version_requirements: vec![],
         });
     }
+    if let Some(export) = binary.export() {
+        for entry in export.entries() {
+            if let Some(forward) = entry.forward_info() {
+                imports.push(Import {
+                    name: crate::pe_edit::forward_library(&forward.library)?,
+                    kind: ImportKind::Forward,
+                    symbols: vec![forward.function],
+                    version_requirements: vec![],
+                });
+            }
+        }
+    }
     if imports.iter().any(|i| i.name.is_empty()) {
         return Err(binary_error(path, target, "invalid empty PE import name"));
     }
@@ -611,7 +623,17 @@ fn pe_exports(binary: &pe::Binary) -> Vec<(String, u16, u32)> {
         .into_iter()
         .flat_map(|e| {
             e.entries()
-                .map(|s| (s.name(), s.ordinal(), s.function_rva()))
+                .map(|s| {
+                    (
+                        s.name(),
+                        s.ordinal(),
+                        if s.is_forwarded() {
+                            0
+                        } else {
+                            s.function_rva()
+                        },
+                    )
+                })
                 .collect::<Vec<_>>()
         })
         .collect();
