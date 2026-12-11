@@ -8,7 +8,31 @@ use crate::{
     plan::{absent_path, in_dir, io_error, leaf, parent_dir, protect_sources, sha256},
     resolve,
 };
-use std::fs;
+use std::{fs, path::Path};
+
+fn output_relative(mut error: Error, staging: &Path) -> Error {
+    for path in error
+        .0
+        .binary
+        .iter_mut()
+        .chain(&mut error.0.attempted_paths)
+    {
+        if let Ok(relative) = path.strip_prefix(staging) {
+            *path = if relative.as_os_str().is_empty() {
+                Path::new(".").into()
+            } else {
+                relative.to_path_buf()
+            };
+        }
+    }
+    let prefix = format!("{}{}", staging.display(), std::path::MAIN_SEPARATOR);
+    error.0.message = error
+        .0
+        .message
+        .replace(&prefix, "")
+        .replace(&staging.display().to_string(), ".");
+    error
+}
 
 /// Apply recorded decisions only, stage and verify before publishing the bundle.
 pub fn apply(plan: &Plan) -> Result<()> {
@@ -114,9 +138,10 @@ pub fn apply(plan: &Plan) -> Result<()> {
         }
         let must_sign = original.requires_signing(&file.edits);
         if must_sign != file.sign {
-            return Err(Error::new(
-                "recorded Mach-O signing decision differs from required action",
-            ));
+            return Err(Error::new(format!(
+                "recorded Mach-O signing decision differs from required action: {}",
+                file.destination
+            )));
         }
         LiefBackend.edit(&staged, plan.target, &file.edits)?;
         // Check the exact planned destination in loader order against the
@@ -207,23 +232,27 @@ pub fn apply(plan: &Plan) -> Result<()> {
             AppleSigner.sign_ad_hoc(&staged)?;
             expected.signature = crate::model::SignatureState::Valid;
             if LiefBackend.inspect(&staged, plan.target)? != expected {
-                return Err(Error::new(
-                    "Mach-O signing changed binary metadata or signature did not verify",
-                ));
+                return Err(Error::new(format!(
+                    "Mach-O signing changed binary metadata or signature did not verify: {}",
+                    file.destination
+                )));
             }
         }
     }
     let mut staged_config = plan.config.clone();
     staged_config.output = staging.path().to_path_buf();
-    let report = check(&staged_config)?;
+    let report = check(&staged_config).map_err(|e| output_relative(e, staging.path()))?;
     if !report.success {
-        return Err(Error(
-            report
-                .findings
-                .into_iter()
-                .find(|f| f.severity == crate::model::Severity::Error)
-                .expect("failed check has errors"),
-        ));
+        let errors = report
+            .findings
+            .into_iter()
+            .filter(|f| f.severity == crate::model::Severity::Error)
+            .map(|f| output_relative(Error(f), staging.path()).to_string())
+            .collect::<Vec<_>>();
+        return Err(Error::new(format!(
+            "staged bundle verification failed:\n{}",
+            errors.join("\n")
+        )));
     }
     // Atomically fail rather than replace an empty output directory created
     // while staging on Linux/macOS. Other hosts use the best-effort check

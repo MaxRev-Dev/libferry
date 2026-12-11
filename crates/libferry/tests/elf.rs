@@ -360,7 +360,13 @@ fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_so
         self_identity: Some("wrong-soname.so".into()),
         ..bad.files[0].edits.clone()
     };
-    assert!(apply(&bad).is_err());
+    bad.files[1].edits.self_identity = Some("another-wrong-soname.so".into());
+    let message = apply(&bad).unwrap_err().to_string();
+    assert!(message.contains("wrong-soname.so"), "{message}");
+    assert!(message.contains("another-wrong-soname.so"), "{message}");
+    assert!(message.contains("binary: liba.so"), "{message}");
+    assert!(message.contains("binary: libb.so.1"), "{message}");
+    assert!(!message.contains(".libferry-"), "{message}");
     assert!(!ws.config.output.exists());
     assert_eq!(ws.snapshot(), snapshot);
     // A write that no longer matches the planned edit must fail.
