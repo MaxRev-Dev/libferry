@@ -245,6 +245,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
     );
     config.output = root.join("short-bundle");
     config.rename.mode = RenameMode::None;
+    config.rename.suffix = None;
     config.seeds.push(Seed {
         path: root.join("input/b-dependency.dll"),
         role: None,
@@ -755,7 +756,7 @@ fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
     config.seeds[0].path = source;
     for mode in [RenameMode::None, RenameMode::Suffix] {
         config.rename.mode = mode;
-        config.rename.suffix = Some("-test".into());
+        config.rename.suffix = (mode == RenameMode::Suffix).then(|| "-test".into());
         config.output = root.join(format!("bundle-{mode:?}"));
         let bundle = plan(&config).unwrap();
         assert_eq!(bundle.files.len(), 1);

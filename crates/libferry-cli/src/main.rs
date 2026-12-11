@@ -174,7 +174,9 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 seeds,
                 search_roots,
                 Some(RenamePatch {
-                    mode: rename.map(Into::into),
+                    mode: rename
+                        .map(Into::into)
+                        .or_else(|| suffix.as_ref().map(|_| RenameMode::Suffix)),
                     suffix,
                     keep: (!keep.is_empty()).then_some(keep),
                 }),

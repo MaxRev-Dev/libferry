@@ -282,6 +282,8 @@ fn rejects_invalid_rename_suffix_and_conflicting_policy_overrides() {
     for section in [
         "[rename]\nmode = 'suffix'\nsuffix = '../unsafe'",
         "[rename]\nmode = 'suffix'",
+        "[rename]\nmode = 'hash'\nsuffix = '-vendor'",
+        "[rename]\nmode = 'none'\nsuffix = '-vendor'",
         "[policy]\ninclude = ['libfoo.so']\nexclude = ['libfoo.so']",
         "[policy]\nglibc_floor = 'invalid'",
     ] {

@@ -189,6 +189,47 @@ fn cli_rename_flags_override_config_and_apply_saved_decisions() {
 }
 
 #[test]
+fn suffix_flag_implies_mode_and_conflicting_modes_are_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let plan_file = root.join("plan.json");
+    let output = root.join("bundle");
+    let seed = fixture.join("liba.so");
+    let args = [
+        "plan",
+        "--target",
+        "linux-arm64",
+        "--seed",
+        s(&seed),
+        "--search-root",
+        s(&fixture),
+        "--output",
+        s(&output),
+        "--plan-file",
+        s(&plan_file),
+        "--suffix=-vendor",
+    ];
+    let mut conflicting = args.to_vec();
+    conflicting.extend(["--rename", "hash"]);
+    assert_eq!(invoke(&conflicting).status.code(), Some(2));
+    success(&args);
+    let plan = libferry::Plan::from_json(&fs::read_to_string(plan_file).unwrap()).unwrap();
+    assert_eq!(
+        plan.config.rename.mode,
+        libferry::config::RenameMode::Suffix
+    );
+    assert!(
+        plan.files
+            .iter()
+            .any(|f| f.destination == "libb-vendor.so.1")
+    );
+}
+
+#[test]
 fn cli_accepts_builtin_and_custom_preset_paths() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

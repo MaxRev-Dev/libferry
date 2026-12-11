@@ -434,6 +434,9 @@ impl Config {
                 "PE executable, library and plugin directories must be flat",
             ));
         }
+        if self.rename.mode != RenameMode::Suffix && self.rename.suffix.is_some() {
+            return Err(Error::new("rename suffix requires suffix mode"));
+        }
         if self.rename.mode == RenameMode::Suffix
             && !self
                 .rename
