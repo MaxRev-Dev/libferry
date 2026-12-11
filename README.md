@@ -9,14 +9,14 @@ on every supported host.
 
 ## Install
 
-From this source checkout, with Rust 1.100.1 installed:
+Install Rust via [rustup](https://rustup.rs/); the pinned toolchain in
+`rust-toolchain.toml` is selected automatically. From this source checkout:
 
 ```sh
 cargo install --locked --path crates/libferry-cli
 ```
 
-On macOS with Homebrew rustup, add `/opt/homebrew/opt/rustup/bin` to your PATH
-if needed. LIEF's build downloads its precompiled static library; libferry
+LIEF's build downloads its precompiled static library; libferry
 does **not** require a native loader or signing tool for staging. The CLI
 itself still links host runtime libraries.
 

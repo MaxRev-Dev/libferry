@@ -2,19 +2,16 @@
 
 ## Build and install
 
-The workspace pins Rust 1.100.1 in `rust-toolchain.toml`. On macOS with
-Homebrew rustup, add the toolchain to PATH if necessary:
+Install Rust via [rustup](https://rustup.rs/); the pinned toolchain in
+`rust-toolchain.toml` is selected automatically:
 
 ```sh
-export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 cargo build --workspace --locked
 cargo test --workspace --locked
 cargo install --locked --path crates/libferry-cli
 ```
 
-If `rustc +stable --version` reports exactly 1.100.1 but the numeric
-toolchain is not registered, `export RUSTUP_TOOLCHAIN=stable` uses that
-installation. LIEF 1.0.0 downloads its ordinary precompiled static library;
+LIEF 1.0.0 downloads its ordinary precompiled static library;
 `LIEF_RUST_PRECOMPILED` may point to an existing compatible local installation.
 The resulting CLI is not a fully static executable.
 
@@ -216,7 +213,7 @@ cargo test --workspace --locked -- --nocapture
 cargo build --workspace --locked
 ```
 
-To test Linux arm64 using Docker on macOS, use Docker with serial builds to limit LIEF link
+To test Linux arm64 using Docker on macOS, use serial builds to limit LIEF link
 memory. This example mounts only the project; optional GDAL cache tests skip
 unless the cache is mounted read-only as described below.
 
