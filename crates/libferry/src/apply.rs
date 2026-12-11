@@ -54,6 +54,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
         .prefix(".libferry-")
         .tempdir_in(parent)
         .map_err(|e| io_error("create staging directory", parent, e))?;
+    let staged_error = |error| output_relative(error, staging.path());
     for file in &plan.files {
         let extra = plan
             .config
@@ -117,7 +118,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
         permissions.set_readonly(false);
         fs::set_permissions(&staged, permissions)
             .map_err(|e| io_error("make staged native file writable", &staged, e))?;
-        let original = resolve::inspect(&plan.config, &staged)?;
+        let original = resolve::inspect(&plan.config, &staged).map_err(staged_error)?;
         if original.role != file.role
             && !(file.role == FileRole::Plugin && original.role == FileRole::Library)
         {
@@ -143,7 +144,9 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 file.destination
             )));
         }
-        LiefBackend.edit(&staged, plan.target, &file.edits)?;
+        LiefBackend
+            .edit(&staged, plan.target, &file.edits)
+            .map_err(staged_error)?;
         // Check the exact planned destination in loader order against the
         // actual edited binary, including data files that could otherwise
         // shadow a dependency. Do not project the backend's edit semantics
@@ -151,7 +154,9 @@ pub fn apply(plan: &Plan) -> Result<()> {
         let metadata = if file.edits == crate::model::Edits::default() {
             original
         } else {
-            LiefBackend.inspect(&staged, plan.target)?
+            LiefBackend
+                .inspect(&staged, plan.target)
+                .map_err(staged_error)?
         };
         let find_member = |candidate: &str| {
             let key = plan.target.destination_key(candidate);
@@ -229,10 +234,12 @@ pub fn apply(plan: &Plan) -> Result<()> {
         if file.sign {
             use crate::{SigningBackend, sign::AppleSigner};
             let mut expected = metadata;
-            AppleSigner.sign_ad_hoc(&staged)?;
+            AppleSigner.sign_ad_hoc(&staged).map_err(staged_error)?;
             expected.signature = crate::model::SignatureState::Valid;
             expected.signature_error = None;
-            let actual = LiefBackend.inspect(&staged, plan.target)?;
+            let actual = LiefBackend
+                .inspect(&staged, plan.target)
+                .map_err(staged_error)?;
             if actual.signature != expected.signature {
                 return Err(output_relative(
                     Error::new(format!(
@@ -256,7 +263,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
     }
     let mut staged_config = plan.config.clone();
     staged_config.output = staging.path().to_path_buf();
-    let report = check(&staged_config).map_err(|e| output_relative(e, staging.path()))?;
+    let report = check(&staged_config).map_err(staged_error)?;
     if !report.success() {
         let errors = report
             .findings

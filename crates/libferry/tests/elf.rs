@@ -379,7 +379,9 @@ fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_so
             new_name: "new.so".into(),
             kind: libferry::model::ImportKind::Normal,
         });
-    assert!(apply(&unsupported).is_err());
+    let error = apply(&unsupported).unwrap_err().to_string();
+    assert!(error.contains("binary: liba.so"), "{error}");
+    assert!(!error.contains(".libferry-"), "{error}");
     assert!(!ws.config.output.exists());
     assert_eq!(ws.snapshot(), snapshot);
     let changed_path = ws.input("libb.so.1");
