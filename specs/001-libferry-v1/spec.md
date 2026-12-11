@@ -14,6 +14,16 @@ OS scripts. libferry's first consumer is gdal.netcore. v1 delivers a library
 and CLI for staging plain directories, not ecosystem-specific archive creation.
 The same workflows must work on Linux, macOS and Windows.
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: Which target identifiers and architecture coverage? → A: (proposed, pending maintainer review) Use .NET-style canonical RIDs `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` (the five acceptance targets), plus `osx-universal2` for explicit x64+arm64 Mach-O; Linux means glibc ABI, not musl. Thin target requests may select only the matching fat slice; universal requests require both, never synthesize missing slices.
+- Q: How are config, overrides and plan versions represented? → A: (proposed, pending maintainer review) Strict TOML schema v1 for both built-ins and custom presets/config; merge base defaults → named preset → user config → explicit CLI overrides (scalar/list replacement, no implicit environment); JSON plan has independent integer `schema_version: 1`, complete effective settings, source digests and relative destinations. Reject unknown schema/fields; require new plan for changed inputs or incompatible schema.
+- Q: What are rename defaults and naming conventions? → A: (proposed, pending maintainer review) Flat and NuGet default to none (public binding names are sensitive); JNI/Maven defaults to original-content SHA-256 first 16 lowercase hex characters as suffix; macOS .app and AppDir default to none; always keep entry seeds and explicit plugin names by default, plus user keep patterns, VC runtime and unchanged signed PE. Provide configurable fixed suffix (e.g. `-maxrev`) and preserve ABI version/extension; hash conflicts fail rather than shorten or overwrite.
+- Q: Which system-library policies and provenance? → A: (proposed, pending maintainer review) Vendor reviewed architecture-aware snapshots derived from auditwheel 6.8.2 manylinux_2_35 policy for glibc/standard runtime exclusions and version data (default glibc 2.35, configurable), delvewheel 1.13.4 target-system lists plus explicit API-set/KnownDLL and UCRT rules (VC redist from explicit roots, not system), and delocate-style /usr/lib and /System/Library rules for macOS; AppDir uses a reviewed AppImage excludelist overlay. Pin exact upstream revisions/content hashes and licenses/notices before shipping, never fetch policies at runtime. User include overrides may override soft exclusions but never hard glibc/loader or API-set exclusion rules.
+- Q: What are the layout and failure boundaries? → A: (proposed, pending maintainer review) Stage new output directories only; no archive creation/merging, symlink outputs or automatic dlopen detection. Use real dereferenced files, explicit weak Mach-O missing-edge warnings (all delay/normal imports required), fail on unsupported runtime lookup mechanisms or conflicting destinations; do not mutate signed PE unless explicit signature-loss consent recorded in plan (no re-signing). Preserve public names via keep rules, not arbitrary string rewriting; publish only after successful re-parse/sign/check.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Produce and verify a relocatable flat bundle (Priority: P1)
@@ -150,6 +160,8 @@ through the same mechanism.
 - Absent required dependencies, delayed imports, optional weak Mach-O references,
   wrong-architecture candidates, malformed/truncated binaries and unsupported
   loader features must be distinguished explicitly; required unresolved edges fail.
+  Normal and delay imports are required; unresolved weak Mach-O edges are
+  explicit warnings, never silently classified as system.
 - Mach-O header capacity may prevent requested edits; do not publish a partially
   edited or invalidly signed bundle. Refuse unsupported signed PE edits unless
   explicit consent is recorded.
@@ -172,21 +184,31 @@ through the same mechanism.
 - **FR-002**: Accept explicit target, one or more seed libraries/executables,
   ordered target search roots, target path mappings, output location and config;
   reject incompatible formats, architectures and unsupported target ABI.
+  Canonical v1 targets are the five acceptance RIDs and osx-universal2;
+  thin Mach-O target requests select the matching slice, universal2 requires
+  both x64 and arm64. Reject unsupported target names.
 - **FR-003**: Discover the complete required dependency closure by statically
   emulating target loader search rules, including transitive dependencies,
   cycles, aliases, and versioned names. Never execute target binaries, a loader,
   or external inspection commands in plan/apply/check.
 - **FR-004**: Classify system vs bundled dependencies with versioned target policy
   data and user overrides; never bundle the ELF glibc/loader family. Record
-  inclusion/exclusion rationale and ordered search evidence.
+  inclusion/exclusion rationale and ordered search evidence. Hard excludes
+  (glibc/loader family, Windows API sets) cannot be overridden; VC runtime
+  dependencies are taken from explicit redist roots, not system classification.
+  Default Linux glibc floor is 2.35; AppDir adds a reviewed AppImage policy overlay.
 - **FR-005**: Emit a deterministic, versioned JSON plan listing graph edges,
   excluded dependencies, source paths and content identities, destinations,
   renames, every edit, signing and effective policy; perform no source or
   destination mutations during plan. Same inputs produce identical plan bytes.
+  Plan schema version 1 is independent of product version; unknown fields and
+  incompatible schema versions fail, not silently downgrade.
 - **FR-006**: Apply saved plan decisions without re-resolving sources or policy;
   preflight unsupported plan versions, unsafe paths, conflicts and changed inputs.
   Copy/edit staged files only, preserve input bytes, and leave no published
-  partial bundle on failure.
+  partial bundle on failure. v1 applies only into a new, absent output root;
+  it does not merge into or overwrite existing folders. Dereference input
+  symlink aliases to regular files; no output symlinks.
 - **FR-007**: Rewrite ELF dependency names and SONAMEs when applicable, remove
   build search paths and use per-binary relative DT_RUNPATH based on `$ORIGIN`,
   covering both flat and preset layouts. Check required symbol versions against
@@ -203,7 +225,10 @@ through the same mechanism.
   host and validate signatures after signing; retain valid unchanged signatures.
 - **FR-011**: Offer no rename, fixed suffix, and deterministic original-content
   hash rename modes with per-library keep exceptions; preserve public seed and
-  externally loaded names by default. Update all affected edges and identities;
+  explicitly seeded/plugin names by default; keep VC runtime and unchanged
+  signed PE names. Fixed suffix or a hyphen followed by the first 16 lowercase
+  hex characters of original SHA-256 precedes the format's ABI version/extension.
+  Update all affected edges and identities;
   reject ambiguous/colliding output names.
 - **FR-012**: Re-parse every binary write to verify planned edits and preserved
   dependency/symbol/slice invariants and report mismatch or parse error as failure.
@@ -218,6 +243,12 @@ through the same mechanism.
   AppDir/AppImage staging presets as data; each defines supported targets,
   destination templates, relative search-path policy, rename behavior and
   system-lib policy. Support user-authored data presets with the same interface.
+  Presets/config use strict TOML schema v1 and precedence base → preset → user
+  config → explicit CLI flags (replace scalar/list values). Flat, NuGet, .app
+  and AppDir default to no rename; JNI/Maven defaults to hash. Layouts:
+  flat at root; NuGet runtimes/<rid>/native; JNI/Maven natives/<rid> (customizable
+  resource path); .app Contents/MacOS + Contents/Frameworks + Contents/Resources;
+  AppDir usr/bin + usr/lib + usr/share. Each native plugin is a seed.
 - **FR-016**: Include explicit extra file mappings and native plugin seeds;
   copy non-binary data byte-for-byte, scan native extras recursively and place
   files only within output root; detect extra file conflicts before writing.
