@@ -165,6 +165,8 @@ ids = ["linux-gnu"]
 
 ## Supported edit limits
 
+- libferry disables LIEF's process-wide logging; errors are reported through
+  libferry diagnostics and re-parse verification.
 - ELF targets are glibc only (default minimum 2.35); no host library lookup.
   Paths use explicit mappings and `$ORIGIN` rather than guessing distribution
   values for `$LIB` or `$PLATFORM`. GLIBCXX, CXXABI, GCC and other non-GLIBC
