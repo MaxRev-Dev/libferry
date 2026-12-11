@@ -40,7 +40,11 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Evaluate each principle in .specify/memory/constitution.md, with evidence and
+an explicit pass/fail before research and after design. Include library/CLI
+separation, static target resolution, deterministic versioned plans, data-driven
+policies/presets, any-host backends, fresh-parse verification, real-binary/native-load
+acceptance, and licensing/reproducible release inputs. A failed MUST blocks planning.
 
 ## Project Structure
 
