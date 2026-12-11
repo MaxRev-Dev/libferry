@@ -10,6 +10,8 @@
 - check(CheckRequest, backends) → Result<CheckReport, Error>; independent
   folder + explicit target, preset/config, optional plan, read-only.
   Report may contain errors (success=false); operational failures typed Error.
+  Without plan, verify all native members present; with plan compare expected
+  membership and data digests. Reject malformed/empty native bundles.
 - Expose config load/merge, target parsing, plan/report decode/encode, default
   backend constructors and documented error/diagnostic types. The CLI never
   duplicates planning or policy. No process-global search paths or implicit

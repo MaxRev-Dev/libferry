@@ -57,7 +57,8 @@ linuxruntime.minimal.{x64,arm64}, macosruntime.minimal.{x64,arm64},
 windowsruntime.minimal; each contains runtimes/<rid>/native. Fixture
 manifest pins package checksums and expected roles; point test harness at
 cache (or CI restored verified equivalent) via LIBFERRY_GDAL_CACHE.
-Copy binaries into isolated fixtures and use their explicit roots. Run
+Copy binaries into isolated fixtures and use their explicit roots. US3 tests
+validate native closure only; explicit data mapping is tested in US4. Run
 cargo test -p libferry --test cross_target --test pe --test macho
 --test gdal_cache on each host. Expect successful stages/checks of five
 RIDs, matching semantic plans across hosts (host paths may differ); thin

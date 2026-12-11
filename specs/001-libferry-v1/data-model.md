@@ -29,7 +29,11 @@ and [config](contracts/config.md).
   (fat two slices only; thinner requests may extract matching slice).
 - Canonical library filename follows a seed's public filename or the compatible
   dependency identity (ELF SONAME, Mach-O leaf of install ID, PE import name);
-  aliases mapped to canonical member and references rewritten if needed.
+  aliases mapped to canonical member and references rewritten if needed. Match
+  emitted self-identity leaf to actual member name, preserving configured
+  @rpath ID style. If a legacy package has multiple physical copies of aliases
+  or a differing install-ID leaf, a canonical real-file output may differ:
+  record/review that difference in GDAL parity, not silently allow a broken lookup.
   Distinct identities needing the same final path fail. Different resolution
   contexts must agree on a representable final relationship.
 - Target-relative directory strings serialized with '/' separators; validate
@@ -52,3 +56,6 @@ write → sign + verify/re-parse → final closure check → publish.
 Any failed stage produces failure diagnostic, discards staging and leaves
 sources/previous output unchanged. Check also starts at an existing folder
 with explicit target/effective config; it is read-only and has no repair state.
+Check examines native candidates (magic or expected native extension/role),
+fails malformed/empty native bundles, and checks all present native members.
+Only a plan supplies expected full membership and data digests.

@@ -51,7 +51,7 @@ review. Exact artifact and policy hashes must be verified at implementation.
 
 - **Decision:** Format-specific static resolvers using explicit roots and
   target data. Canonical RIDs match gdal.netcore. Hard exclude glibc/loader
-  and intrinsic API-set/KnownDLL names; UCRT treated as platform runtime;
+  and intrinsic API-set/KnownDLL names; UCRT treated as platform runtime on Windows 10+;
   VC redistributable DLLs app-local from explicit redist roots.
 - **Rationale:** [GDAL pipeline](../../docs/research/gdal-netcore-current-pipeline.md)
   has three distinct tool-driven discovery mechanisms, duplicated exclusion/

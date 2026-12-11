@@ -52,7 +52,9 @@ All required edges resolved or declared system; no ambiguous/lost edge.
   Plan-aware later check verifies expected output metadata and data digests,
   not full edited-byte identity (Mach-O signature/backend serialization may
   differ between hosts). Source may be unavailable after successful apply;
-  standalone check never needs source roots.
+  standalone check never needs source roots. An absent unrelated member cannot
+  be detected without a supplied plan; check still fails a missing required
+  dependency, malformed native candidate or empty native closure.
 
 Versioning: v1 consumers reject unknown versions and fields without attempting
 partial execution. Breaking changes require new schema version and tests;

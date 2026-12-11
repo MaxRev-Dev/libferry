@@ -154,7 +154,9 @@ pending review; the plan uses them consistently in the meantime.
    Mach-O after final edit and verify/re-parse. Run check with the effective
    policy. Publish by rename into absent destination only on success; remove
    only staging on failure, never touch sources or existing output.
-4. Check independently enumerates binary members (not non-binary data), validates
+4. Check independently enumerates binary candidates by header and expected
+   native extensions/roles, excludes declared data (which must not hide native
+   files), errors on malformed candidates or no native members, and validates
    targets/slices, identities, closure using output-only search plus declared
    system policy, path rules, glibc version needs, Mach-O signatures. Plan-aware
    check also compares membership, expected metadata, data digests. Typed
@@ -169,11 +171,12 @@ pending review; the plan uses them consistently in the meantime.
   supported $ORIGIN/$LIB/$PLATFORM from target context; error on unsupported
   tokens/lookup features. Record first compatible candidate by search order;
   conflicting same-destination closure fails. Parse symbol-version needs
-  and update associated version-dependency filenames for renamed libraries.
+  and update associated version-dependency filenames for renamed libraries;
+  verify backend support for version metadata edits rather than assume it.
   Emit per-binary origin-relative RUNPATH, removing stale RPATH/external
   paths. Never bundle glibc/ld.so family.
 - **PE**: Case-insensitive target DLL names, required normal/delay imports,
-  target architecture. API-set/KnownDLL and UCRT from policy; explicit ordered
+  target architecture. API-set/KnownDLL and UCRT (Windows 10+) from policy; explicit ordered
   redist and search roots, modeled loader directory; no host registry/PATH/
   System32 lookup. Flat closure, caller supplies appropriate loader context.
   Unsupported manifest/SxS or runtime-only search mechanisms fail instead of
@@ -244,7 +247,7 @@ revision/hash before vendoring; no runtime policy downloads.
 | Rename | Short/long suffix, hash, keep/public ID, collision, duplicate aliases, all references/identity/version-needs, load | US2 ELF; repeat PE/Mach-O US3 |
 | Cross target | All five cached RIDs on every host; thin/fat, malformed/mismatched architecture, signature corruption, long Mach-O names, PE in-place/fallback/signed consent/refusal/normal+delay imports/export identity | US3; native Windows/macOS loads required |
 | Presets | Four built-ins + custom, extra plugin recursive closure, exact data bytes, moved output and invalid layout/target | US4 |
-| Real GDAL packages | Pin v3.13.3.580 all five RIDs, choose entry libs/wrappers and explicit extras, compare expected transformed membership and dependency metadata; native smoke | US1 ELF then US3 matrix |
+| Real GDAL packages | Pin v3.13.3.580 all five RIDs, choose entry libs/wrappers and explicit extras, compare expected transformed membership and dependency metadata; native smoke | US1 ELF then US3 matrix, extras fully validated US4 |
 | GDAL build parity | vcpkg/GDAL/PROJ build outputs and corresponding legacy baseline per RID; configure GDAL roots, -maxrev, keep exceptions, glibc 2.35, VC redist, explicit data/plugins; diff native file lists/needed/import/identity tables; review every difference | Mandatory SC-007 release gate |
 | Native load | Linux Docker x64/arm64 at glibc floor, no LD_LIBRARY_PATH, GDAL wrap/PROJ/version, tools with appropriate consumer context; macOS x64/arm64 signature + GDAL load without DYLD overrides; Windows x64 LoadLibrary and existing uniquely-named DLL tests | Native matrix |
 

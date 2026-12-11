@@ -20,14 +20,14 @@ otherwise execute in order. FR/SC numbers reference spec. Paths repo-relative.
 **Purpose**: Establish native and container build paths, workspace, basic legal
 and build fixtures. No production workflow yet.
 
-- [ ] T001 Establish macOS host rustup/stable setup and pin tested toolchain/MSRV in rust-toolchain.toml; document setup in docs/usage.md (no implicit global install without authorization).
+- [ ] T001 Establish macOS host rustup/stable setup, select initial toolchain in rust-toolchain.toml, and document setup in docs/usage.md (no implicit global install without authorization; finalize tested pin/MSRV at T008).
 - [ ] T002 [P] Create pinned bookworm Rust Docker build/test path in ci/Dockerfile for linux-arm64/x64.
 - [ ] T003 [P] Create root Cargo.toml and crates/libferry/Cargo.toml, crates/libferry-cli/Cargo.toml with library/CLI separation, edition 2024, deps from plan, crate skeletons in crates/libferry/src/lib.rs and crates/libferry-cli/src/main.rs; commit Cargo.lock after compatible toolchain established.
 - [ ] T004 [P] Set up .gitignore for build outputs, scratch fixtures, local caches and reports.
 - [ ] T005 [P] Create LICENSE-MIT, LICENSE-APACHE and initial THIRD-PARTY-NOTICES.md, including linked LIEF/redistributed data notice requirements (FR-018).
 - [ ] T006 Pin and verify LIEF artifacts per host triple in ci/lief-artifacts.toml and implement ci/prepare-lief.py using verified local LIEF_RUST_PRECOMPILED; validate prepared offline/cached build, document missing prebuilt/source-build gate (depends T001–T003).
 - [ ] T007 Set up ci/fixtures.toml and crates/libferry/tests/fixtures/ fixture manifests/build recipes; pin five v3.13.3.580 NuGet runtime packages and verified hashes; obtain immutable copies from local cache or CI restore; preserve source bytes.
-- [ ] T008 Build both workspace crates natively or via ci/Dockerfile, validate locked dependencies and formatting, and document exact commands in docs/usage.md (T001–T007).
+- [ ] T008 Build both workspace crates natively or via ci/Dockerfile, validate locked dependencies and formatting, finalize tested rust-toolchain.toml/MSRV and document exact commands in docs/usage.md (T001–T007).
 
 **Checkpoint**: Workspace builds and verified fixture inputs available; no
 assumption that all native release hosts have been tested yet.
@@ -39,8 +39,8 @@ No complete bundling workflow until Phase 3.
 
 ### Tests (red first)
 
-- [ ] T009 [P] Write strict target/config tests in crates/libferry/tests/contract.rs (RID/ABI/target path equality, version/unknown fields, precedence and explicit roots, no ambient host config).
-- [ ] T010 [P] Write plan/report schema and deterministic ordering tests in crates/libferry/tests/contract.rs (coordinate after T009 because same file; do not edit concurrently). Assert path validation, duplicate/dangling refs, unknown version/field rejection (FR-005/006/017).
+- [ ] T009 Write strict target/config tests in crates/libferry/tests/contract.rs (RID/ABI/target path equality, version/unknown fields, precedence and explicit roots, no ambient host config).
+- [ ] T010 Write plan/report schema and deterministic ordering tests in crates/libferry/tests/contract.rs (after T009, same file). Assert path validation, duplicate/dangling refs, unknown version/field rejection (FR-005/006/017).
 
 ### Implementation
 
@@ -62,7 +62,7 @@ relocate output and load at glibc floor inside Docker; check failure cases.
 
 ### Tests (red first)
 
-- [ ] T018 [P] [US1] Add small Linux-arm64 fixture recipes in crates/libferry/tests/fixtures/elf/ and red integration tests in crates/libferry/tests/flat_elf.rs for recursive closure, cycles, duplicate/SONAME symlink aliases, explicit root precedence, inherited RPATH vs direct RUNPATH, target tokens, mismatch/missing and malformed files (FR-002–007).
+- [ ] T018 [P] [US1] Add small Linux-arm64 fixture recipes in crates/libferry/tests/fixtures/elf/ and red integration tests in crates/libferry/tests/flat_elf.rs for recursive closure, cycles, duplicate/SONAME symlink aliases, explicit root precedence, inherited RPATH vs direct RUNPATH, target tokens, mismatch/missing dependencies, malformed input or output files and empty native bundle (FR-002–007/013).
 - [ ] T019 [P] [US1] Add CLI/API parity and deterministic plan/apply/check exit/report tests in crates/libferry-cli/tests/cli.rs for flat flow, source drift, no-overwrite and bad schema (FR-001/005/006/017).
 - [ ] T020 [P] [US1] Add Linux real cached package test in crates/libferry/tests/gdal_cache.rs (linux-arm64 v3.13.3.580) and trusted Docker loader harness in ci/gdal/linux.sh; expected closure/relocation and missing dependency/system leak/glibc floor checks (SC-001/006).
 - [ ] T021 [US1] Extend crates/libferry/tests/flat_elf.rs with failing isolated apply tests: output path escape/collision, source digest drift, backend writes incorrect metadata, failed final check, source/output unchanged, no partial publication (FR-006/012/013; after T018).
@@ -75,7 +75,7 @@ relocate output and load at glibc floor inside Docker; check failure cases.
 - [ ] T025 [US1] Implement transitive graph traversal/dedup/cycle and conflict checks in crates/libferry/src/graph.rs with stable search trace and exclusions, context iteration (T024; FR-003/004).
 - [ ] T026 [US1] Implement flat member placement, canonical ABI filename/alias map, output collision checks and relative RUNPATH layout in crates/libferry/src/layout.rs (T025; FR-006/007).
 - [ ] T027 [US1] Implement deterministic complete ELF plan orchestration in crates/libferry/src/plan.rs with copy/member/edit expected metadata/identity/digests and effective config/policy; read-only except caller writing JSON (T026; FR-005).
-- [ ] T028 [US1] Implement independent ELF check in crates/libferry/src/check.rs: output-only closure and identity/path validation, system leaks, glibc floor, optional plan comparison, typed findings (T027; FR-013).
+- [ ] T028 [US1] Implement independent ELF check in crates/libferry/src/check.rs: output-only closure and identity/path validation, system leaks, glibc floor, malformed/empty native closure, optional plan comparison, typed findings (T027; FR-013).
 - [ ] T029 [US1] Implement preflight/temporary sibling staging, planned edit and fresh-parse verification, source identities/invariants and final check then publication in crates/libferry/src/apply.rs (T028; FR-006/012).
 - [ ] T030 [US1] Export public plan/apply/check via crates/libferry/src/lib.rs, wire clap argument translation and render JSON/human errors and exit codes in crates/libferry-cli/src/{main,args,render}.rs from API contract (FR-001/017; T029).
 - [ ] T031 [US1] Run cargo test for contract/flat_elf/cli/gdal_cache Linux leg and quickstart relocated load in ci/gdal/linux.sh; record actual target/fixture checks, source hash invariance and plan byte equality in docs/usage.md (SC-001/002/006).
@@ -99,7 +99,7 @@ and version records; check with no source roots and native load.
 
 - [ ] T034 [US2] Implement rename decisions, target glob/collision rules, keep seeds/plugins, SHA-256 and fixed suffix preserving ABI extension in crates/libferry/src/rename.rs; validate rename config in crates/libferry/src/config.rs (FR-011).
 - [ ] T035 [US2] Integrate final rename map with crates/libferry/src/layout.rs and crates/libferry/src/plan.rs; record every affected edge, SONAME and version-dependency filename update; no changes to original sources (T034; FR-005/007/011).
-- [ ] T036 [US2] Implement/verify ELF reference and version dependency edits in crates/libferry/src/backend/lief.rs; extend crates/libferry/src/check.rs for identity/name mismatch and plan-equivalent metadata; enforce fresh-parse invariants in crates/libferry/src/apply.rs (T035; FR-007/012/013).
+- [ ] T036 [US2] Validate backend capabilities for ELF version dependency edits; implement/verify ELF reference and version dependency edits in crates/libferry/src/backend/lief.rs; extend crates/libferry/src/check.rs for identity/name mismatch and plan-equivalent metadata; enforce fresh-parse invariants in crates/libferry/src/apply.rs (T035; FR-007/012/013).
 - [ ] T037 [US2] Wire suffix/hash/keep overrides in crates/libferry-cli/src/args.rs and run rename/CLI tests plus Docker trusted load with renamed cached Linux fixture using ci/gdal/linux.sh (SC-003; PE/Mach-O rename tests follow US3).
 
 **Checkpoint**: Optional ELF collision isolation works independently; the flat
@@ -117,12 +117,12 @@ on target; validate all five cached RIDs on each host plus universal2 fixtures.
 - [ ] T038 [P] [US3] Add PE fixture recipes in crates/libferry/tests/fixtures/pe/ and tests in crates/libferry/tests/pe.rs: case/architecture, API sets/KnownDLL/VC redist, normal and delay imports, export name, fitting vs non-fitting edits, preservation of symbols/checksum, signed untouched/refusal/explicit consent and unsupported cases (FR-009/011/012).
 - [ ] T039 [P] [US3] Add Mach-O thin/fat fixture recipes in crates/libferry/tests/fixtures/macho/ and tests in crates/libferry/tests/macho.rs: loader/executable/rpath contexts, required/weak edges, slice selection/conflict, ID/rename and long names/header limits, signature/unsigned negatives, ad-hoc verification (FR-008/010/012/014).
 - [ ] T040 [P] [US3] Add target matrix and ambient-host independence tests in crates/libferry/tests/cross_target.rs for all supported targets including fat and wrong arch; assert equivalent target-semantic plans, no host fallback (SC-004).
-- [ ] T041 [P] [US3] Extend crates/libferry/tests/gdal_cache.rs to all five RIDs; tests record original digests and transformed file/identity/reference tables, verify explicit redist/data roles. Add native ci/gdal/windows.ps1 LoadLibrary and ci/gdal/macos.sh signatures and trusted GDAL loads (SC-003/004).
+- [ ] T041 [P] [US3] Extend crates/libferry/tests/gdal_cache.rs to all five RIDs; tests record original digests and transformed file/identity/reference tables, verify explicit redist inputs; native-only tests here, extras/data-mapping tests in US4. Add native ci/gdal/windows.ps1 LoadLibrary and ci/gdal/macos.sh signatures and trusted GDAL loads (SC-003/004).
 
 ### Implementation
 
 - [ ] T042 [P] [US3] Vendor reviewed Windows and macOS policy data into crates/libferry/data/policies/{windows,macos}.toml and update PROVENANCE.md in that directory (exact upstream pins/license, target scopes, hard API-set/KnownDLL, UCRT, VC redist, system path rules); integrate policy in crates/libferry/src/policy.rs (FR-004/014).
-- [ ] T043 [US3] Extend crates/libferry/src/backend/lief.rs with normalized PE normal/delay imports/export identity, signature/checksum metadata and Mach-O per-slice load/ID/rpath/signature metadata; detect unsupported operations; establish precise LIEF fallback capabilities (FR-008/009/012).
+- [ ] T043 [P] [US3] Extend crates/libferry/src/backend/lief.rs with normalized PE normal/delay imports/export identity, signature/checksum metadata and Mach-O per-slice load/ID/rpath/signature metadata; detect unsupported operations; establish precise LIEF fallback capabilities (FR-008/009/012).
 - [ ] T044 [P] [US3] Implement case-insensitive PE resolver in crates/libferry/src/resolve/pe.rs using explicit target system rules, compatible loader/roots/redist context and required imports (depends T042–T043; FR-003/009).
 - [ ] T045 [P] [US3] Implement Mach-O resolver in crates/libferry/src/resolve/macho.rs with per-slice loader/entry/rpath context, weak warning and system prefix handling; reject incompatible fat requirements (depends T042–T043; FR-003/008/014).
 - [ ] T046 [P] [US3] Implement verified in-place PE import renaming path for fitting names and capability checks in crates/libferry/src/backend/pe_in_place.rs; choose minimal edit or supported fallback; preserve import symbols/unrelated metadata/checksum and enforce signed-input refusal/consent (depends T043; FR-009/012).
@@ -172,7 +172,7 @@ docs/licenses/distribution. Never claim release-ready without SC-007.
 - [ ] T066 [P] Complete README.md and docs/{usage,policy-maintenance,limitations}.md for library API, CLI, target rules/preset/config examples, unsupported features, verified hosts, policy update process and fixture reproduction (FR-001/014/015/017).
 - [ ] T067 [P] Audit both license texts and all linked/vendor data notices in THIRD-PARTY-NOTICES.md and crates/libferry/data/policies/PROVENANCE.md against exact dependency inputs; ensure crate and artifact packages include them (FR-018, SC-008).
 - [ ] T068 Implement release preparation and reproducible build/test/checksums/runtime dependency audit in ci/release.py and .github/workflows/release.yml, five host binaries + library/CLI Cargo packaging + Homebrew formula generation, verified cached/vendor LIEF and pinned dependencies, publication gated on CI + parity + explicit maintainer approval (FR-018).
-- [ ] T069 Run full locked fmt/clippy/test/build and ci/release.py packaging dry run; confirm complete CI matrix (no skipped legs), docs/quickstart.md-equivalent validation using specs/001-libferry-v1/quickstart.md, no external LIEF needed, checksum/license completeness, timings/peak memory for GDAL closure documented. Record evidence in docs/limitations.md (SC-001–008).
+- [ ] T069 Run full locked fmt/clippy/test/build and ci/release.py packaging dry run; confirm complete CI matrix (no skipped legs), validation using specs/001-libferry-v1/quickstart.md, no external LIEF needed, checksum/license completeness, timings/peak memory for GDAL closure documented. Record evidence in docs/limitations.md (SC-001–008).
 
 **Release checkpoint**: Every acceptance gate passes, no unexplained real-output
 differences, artifacts reviewed/licensed. Publication separate and authorized.

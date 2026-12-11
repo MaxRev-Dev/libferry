@@ -69,7 +69,8 @@ are not evidence of actual availability. Plan and check use the same rules.
   version requirements fail. Include overrides for non-hard names.
 - windows: target architecture and pinned Windows platform library names
   from delvewheel, hard API-set and KnownDLL classification, explicit UCRT
-  policy; VC redistributable DLLs from ordered redist roots, never host runtime.
+  policy (Windows 10+ target baseline); VC redistributable DLLs from ordered
+  redist roots, never host runtime.
 - macos: absolute canonical /usr/lib and /System/Library paths on target,
   including shared-cache entries; don't query host filesystem.
 - appimage-overlay: reviewed AppImage excludelist soft rules atop linux-gnu.

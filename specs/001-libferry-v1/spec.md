@@ -21,7 +21,7 @@ The same workflows must work on Linux, macOS and Windows.
 - Q: Which target identifiers and architecture coverage? → A: (proposed, pending maintainer review) Use .NET-style canonical RIDs `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` (the five acceptance targets), plus `osx-universal2` for explicit x64+arm64 Mach-O; Linux means glibc ABI, not musl. Thin target requests may select only the matching fat slice; universal requests require both, never synthesize missing slices.
 - Q: How are config, overrides and plan versions represented? → A: (proposed, pending maintainer review) Strict TOML schema v1 for both built-ins and custom presets/config; merge base defaults → named preset → user config → explicit CLI overrides (scalar/list replacement, no implicit environment); JSON plan has independent integer `schema_version: 1`, complete effective settings, source digests and relative destinations. Reject unknown schema/fields; require new plan for changed inputs or incompatible schema.
 - Q: What are rename defaults and naming conventions? → A: (proposed, pending maintainer review) Flat and NuGet default to none (public binding names are sensitive); JNI/Maven defaults to original-content SHA-256 first 16 lowercase hex characters as suffix; macOS .app and AppDir default to none; always keep entry seeds and explicit plugin names by default, plus user keep patterns, VC runtime and unchanged signed PE. Provide configurable fixed suffix (e.g. `-maxrev`) and preserve ABI version/extension; hash conflicts fail rather than shorten or overwrite.
-- Q: Which system-library policies and provenance? → A: (proposed, pending maintainer review) Vendor reviewed architecture-aware snapshots derived from auditwheel 6.8.2 manylinux_2_35 policy for glibc/standard runtime exclusions and version data (default glibc 2.35, configurable), delvewheel 1.13.4 target-system lists plus explicit API-set/KnownDLL and UCRT rules (VC redist from explicit roots, not system), and delocate-style /usr/lib and /System/Library rules for macOS; AppDir uses a reviewed AppImage excludelist overlay. Pin exact upstream revisions/content hashes and licenses/notices before shipping, never fetch policies at runtime. User include overrides may override soft exclusions but never hard glibc/loader or API-set exclusion rules.
+- Q: Which system-library policies and provenance? → A: (proposed, pending maintainer review) Vendor reviewed architecture-aware snapshots derived from auditwheel 6.8.2 manylinux_2_35 policy for glibc/standard runtime exclusions and version data (default glibc 2.35, configurable), delvewheel 1.13.4 target-system lists plus explicit API-set/KnownDLL and UCRT rules (Windows 10+ baseline; VC redist from explicit roots, not system), and delocate-style /usr/lib and /System/Library rules for macOS; AppDir uses a reviewed AppImage excludelist overlay. Pin exact upstream revisions/content hashes and licenses/notices before shipping, never fetch policies at runtime. User include overrides may override soft exclusions but never hard glibc/loader or API-set/KnownDLL exclusion rules.
 - Q: What are the layout and failure boundaries? → A: (proposed, pending maintainer review) Stage new output directories only; no archive creation/merging, symlink outputs or automatic dlopen detection. Use real dereferenced files, explicit weak Mach-O missing-edge warnings (all delay/normal imports required), fail on unsupported runtime lookup mechanisms or conflicting destinations; do not mutate signed PE unless explicit signature-loss consent recorded in plan (no re-signing). Preserve public names via keep rules, not arbitrary string rewriting; publish only after successful re-parse/sign/check.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -186,7 +186,8 @@ through the same mechanism.
   reject incompatible formats, architectures and unsupported target ABI.
   Canonical v1 targets are the five acceptance RIDs and osx-universal2;
   thin Mach-O target requests select the matching slice, universal2 requires
-  both x64 and arm64. Reject unsupported target names.
+  both x64 and arm64. Native host release platforms are Linux x64/arm64,
+  macOS x64/arm64 and Windows x64. Reject unsupported target names.
 - **FR-003**: Discover the complete required dependency closure by statically
   emulating target loader search rules, including transitive dependencies,
   cycles, aliases, and versioned names. Never execute target binaries, a loader,
@@ -194,8 +195,9 @@ through the same mechanism.
 - **FR-004**: Classify system vs bundled dependencies with versioned target policy
   data and user overrides; never bundle the ELF glibc/loader family. Record
   inclusion/exclusion rationale and ordered search evidence. Hard excludes
-  (glibc/loader family, Windows API sets) cannot be overridden; VC runtime
-  dependencies are taken from explicit redist roots, not system classification.
+  (glibc/loader family, target Windows API sets and KnownDLLs) cannot be overridden;
+  VC runtime dependencies are taken from explicit redist roots, not system classification;
+  UCRT is a target-platform dependency (Windows 10+ baseline).
   Default Linux glibc floor is 2.35; AppDir adds a reviewed AppImage policy overlay.
 - **FR-005**: Emit a deterministic, versioned JSON plan listing graph edges,
   excluded dependencies, source paths and content identities, destinations,
@@ -224,18 +226,20 @@ through the same mechanism.
 - **FR-010**: Ad-hoc sign unsigned or modified Mach-O outputs from any supported
   host and validate signatures after signing; retain valid unchanged signatures.
 - **FR-011**: Offer no rename, fixed suffix, and deterministic original-content
-  hash rename modes with per-library keep exceptions; preserve public seed and
-  explicitly seeded/plugin names by default; keep VC runtime and unchanged
+  hash rename modes with per-library keep exceptions; preserve public seed
+  and explicitly supplied plugin names by default; keep VC runtime and unchanged
   signed PE names. Fixed suffix or a hyphen followed by the first 16 lowercase
   hex characters of original SHA-256 precedes the format's ABI version/extension.
-  Update all affected edges and identities;
-  reject ambiguous/colliding output names.
+  Update all affected edges and identities; reject ambiguous/colliding output names.
 - **FR-012**: Re-parse every binary write to verify planned edits and preserved
   dependency/symbol/slice invariants and report mismatch or parse error as failure.
 - **FR-013**: Check a standalone output directory with target/preset/config,
   optionally against its plan, reporting unresolved deps, leaked system libs,
   glibc floor violations, unsigned/invalid Mach-O, import/self-identity mismatch
-  and non-relocatable bundled paths. Exit nonzero for violations.
+  non-relocatable bundled paths, malformed native members and an empty native
+  closure. Without a plan, check verifies present binaries, not omitted unrelated
+  files; with a plan, verify the expected member list and data digests. Exit
+  nonzero for violations.
 - **FR-014**: Plan, apply and check ELF, PE and Mach-O targets on each supported
   host OS using only explicit target data, including fat Mach-O and architecture
   compatibility, not host environment discovery.
@@ -247,8 +251,11 @@ through the same mechanism.
   config → explicit CLI flags (replace scalar/list values). Flat, NuGet, .app
   and AppDir default to no rename; JNI/Maven defaults to hash. Layouts:
   flat at root; NuGet runtimes/<rid>/native; JNI/Maven natives/<rid> (customizable
-  resource path); .app Contents/MacOS + Contents/Frameworks + Contents/Resources;
+  resource path); .app Contents/MacOS + Contents/Frameworks + Contents/PlugIns
+  + Contents/Resources;
   AppDir usr/bin + usr/lib + usr/share. Each native plugin is a seed.
+  NuGet/JNI accept the five standard RIDs; macOS .app and flat can also
+  stage universal2; AppDir is ELF-only.
 - **FR-016**: Include explicit extra file mappings and native plugin seeds;
   copy non-binary data byte-for-byte, scan native extras recursively and place
   files only within output root; detect extra file conflicts before writing.
