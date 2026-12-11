@@ -4,11 +4,27 @@ use libferry::model::{PeEditBackend, SignatureState};
 use libferry::{Config, EditingBackend, Target, apply, check, plan};
 use std::path::PathBuf;
 
+fn gdal_version() -> String {
+    std::env::var("GDAL_VERSION").unwrap_or_else(|_| "3.13.3.580".into())
+}
+
+fn skip(reason: impl std::fmt::Display) {
+    assert!(
+        std::env::var("LIBFERRY_REQUIRE_REAL").as_deref() != Ok("1"),
+        "required real binary fixture unavailable: {reason}"
+    );
+    eprintln!("SKIP {reason}");
+}
+
 #[test]
 fn cached_gdal_closures_for_all_rids() {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
+    let version = gdal_version();
+    let requested = std::env::var("LIBFERRY_TEST_RID")
+        .ok()
+        .map(|rid| rid.parse::<Target>().unwrap());
     for (rid, package, entry) in [
         ("linux-x64", "linuxruntime.minimal.x64", "libgdal.so.39"),
         ("linux-arm64", "linuxruntime.minimal.arm64", "libgdal.so.39"),
@@ -20,21 +36,25 @@ fn cached_gdal_closures_for_all_rids() {
         ),
         ("win-x64", "windowsruntime.minimal", "gdal.dll"),
     ] {
+        if requested.is_some_and(|target| target.to_string() != rid) {
+            continue;
+        }
         let Some(input) = home.as_ref().map(|h| {
             h.join(".nuget/packages")
                 .join(format!("maxrev.gdal.{package}"))
-                .join("3.13.3.580/runtimes")
+                .join(&version)
+                .join("runtimes")
                 .join(rid)
                 .join("native")
         }) else {
-            eprintln!("SKIP {rid}: no home directory");
+            skip(format_args!("{rid}: no home directory"));
             continue;
         };
         if !input.join(entry).is_file() {
-            eprintln!(
-                "SKIP {rid}: cached GDAL 3.13.3.580 missing at {}",
+            skip(format_args!(
+                "{rid}: cached GDAL {version} missing at {}",
                 input.display()
-            );
+            ));
             continue;
         }
         let temp = tempfile::tempdir().unwrap();
@@ -76,9 +96,9 @@ fn cached_gdal_closures_for_all_rids() {
                         .as_deref(),
                     Some("vcomp140.dll")
                 );
-                eprintln!(
-                    "SKIP {rid} full closure: cached package lacks vcomp140.dll; supply LIBFERRY_TEST_REDIST_ROOT (correctly refused: {error})"
-                );
+                skip(format_args!(
+                    "{rid} full closure: cached package lacks vcomp140.dll; supply LIBFERRY_TEST_REDIST_ROOT (correctly refused: {error})"
+                ));
                 continue;
             }
         }
@@ -86,17 +106,20 @@ fn cached_gdal_closures_for_all_rids() {
         assert!(bundle.files.len() > 20);
         apply(&bundle).unwrap_or_else(|e| panic!("{rid} apply: {e}"));
         assert!(check(&config).unwrap().success);
+        let renamed = bundle
+            .files
+            .iter()
+            .filter(|f| {
+                f.source
+                    .file_name()
+                    .is_some_and(|n| n != f.destination.as_str())
+            })
+            .count();
+        assert!(renamed > 0, "{rid}: suffix mode renamed no files");
         println!(
             "{rid}: {} bundled, {} renamed, {} in-place, {} appended section, {} padding, {} rebuild, {} signed",
             bundle.files.len(),
-            bundle
-                .files
-                .iter()
-                .filter(|f| f
-                    .source
-                    .file_name()
-                    .is_some_and(|n| n != f.destination.as_str()))
-                .count(),
+            renamed,
             bundle
                 .files
                 .iter()
@@ -128,21 +151,21 @@ fn cached_signed_pe_is_copied_unchanged_or_requires_consent() {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let Some(input) = home.map(|h| {
-        h.join(
-            ".nuget/packages/maxrev.gdal.windowsruntime.minimal/3.13.3.580/runtimes/win-x64/native",
-        )
+        h.join(".nuget/packages/maxrev.gdal.windowsruntime.minimal")
+            .join(gdal_version())
+            .join("runtimes/win-x64/native")
     }) else {
-        eprintln!("SKIP signed PE: home unavailable");
+        skip("signed PE: home unavailable");
         return;
     };
     let source = input.join("vcruntime140.dll");
     if !source.is_file() {
-        eprintln!("SKIP signed PE: cached fixture absent");
+        skip("signed PE: cached fixture absent");
         return;
     }
     let original = LiefBackend.inspect(&source, Target::WinX64).unwrap();
     if original.signature != SignatureState::Present {
-        eprintln!("SKIP signed PE: cached vcruntime140.dll has no certificate table");
+        skip("signed PE: cached vcruntime140.dll has no certificate table");
         return;
     }
     let original_bytes = std::fs::read(&source).unwrap();

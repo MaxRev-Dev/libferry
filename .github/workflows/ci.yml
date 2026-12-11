@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  GDAL_VERSION: '3.13.3.580'
+  LIBFERRY_REQUIRE_REAL: '1'
+
 jobs:
   native:
     strategy:
@@ -16,18 +20,29 @@ jobs:
         include:
           - runner: ubuntu-24.04
             rid: linux-x64
+            package: maxrev.gdal.linuxruntime.minimal.x64
+            sha256: cdb299e040996719ffdbeb145af192ab15e41e725b4022d047927fb1816e1c8c
           - runner: ubuntu-24.04-arm
             rid: linux-arm64
+            package: maxrev.gdal.linuxruntime.minimal.arm64
+            sha256: f324da8a99654f47f86f7feced6fe4b3a3450d0d6ed0dd70f747a3b29d1530bc
           - runner: macos-15-intel
             rid: osx-x64
+            package: maxrev.gdal.macosruntime.minimal.x64
+            sha256: f81d8c8021e20424e274434b662fb9eb0cf198684507c4c034c4f173141873dc
           - runner: macos-15
             rid: osx-arm64
+            package: maxrev.gdal.macosruntime.minimal.arm64
+            sha256: 9937f6dbd973f030ed22e0634267e383200017e15c93fd3659da0fd8acbc01b5
           - runner: windows-2022
             rid: win-x64
+            package: maxrev.gdal.windowsruntime.minimal
+            sha256: 16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0
     name: Native ${{ matrix.rid }}
     runs-on: ${{ matrix.runner }}
     env:
       CARGO_BUILD_JOBS: 1
+      LIBFERRY_TEST_RID: ${{ matrix.rid }}
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned Rust toolchain
@@ -42,14 +57,37 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         run: cargo build --workspace --locked
-      - name: Prepare trusted Windows GDAL fixture
+      - name: Download verified GDAL runtime fixtures
+        shell: python
+        env:
+          GDAL_PACKAGE: ${{ matrix.package }}
+          GDAL_SHA256: ${{ matrix.sha256 }}
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path
+          from urllib.request import urlretrieve
+          from zipfile import ZipFile
+
+          version = os.environ["GDAL_VERSION"]
+          packages = {os.environ["GDAL_PACKAGE"]: os.environ["GDAL_SHA256"]}
+          # Every job exercises the signed PE consent test, even on Unix.
+          packages.setdefault("maxrev.gdal.windowsruntime.minimal", "16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0")
+          for package, expected in packages.items():
+              name = f"{package}.{version}.nupkg"
+              archive = Path(os.environ["RUNNER_TEMP"]) / name
+              urlretrieve(f"https://api.nuget.org/v3-flatcontainer/{package}/{version}/{name}", archive)
+              if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+                  raise RuntimeError(f"SHA-256 mismatch for {name}")
+              destination = Path.home() / ".nuget/packages" / package / version
+              with ZipFile(archive) as fixture:
+                  fixture.extractall(destination)
+              print(f"Verified {name}: {expected}")
+      - name: Prepare trusted Windows redistributable
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
-          $package = Join-Path $env:USERPROFILE '.nuget/packages/maxrev.gdal.windowsruntime.minimal/3.13.3.580'
-          $archive = Join-Path $env:RUNNER_TEMP 'gdal.zip'
-          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/maxrev.gdal.windowsruntime.minimal/3.13.3.580/maxrev.gdal.windowsruntime.minimal.3.13.3.580.nupkg' -OutFile $archive
-          Expand-Archive -Path $archive -DestinationPath $package -Force
+          $package = Join-Path $env:USERPROFILE ".nuget/packages/maxrev.gdal.windowsruntime.minimal/$env:GDAL_VERSION"
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $vs = & $vswhere -latest -products '*' -property installationPath
           $vcomp = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Filter vcomp140.dll -Recurse |
@@ -61,7 +99,7 @@ jobs:
           "LIBFERRY_TEST_REDIST_ROOT=$redist" >> $env:GITHUB_ENV
           $native = Join-Path $package 'runtimes/win-x64/native'
           "GDAL_NATIVE=$native" >> $env:GITHUB_ENV
-      - name: Tests (including native fixtures and optional cached GDAL)
+      - name: Tests (including required real GDAL fixtures)
         run: cargo test --workspace --locked -- --nocapture
       - name: Load real bundled GDAL on Windows
         if: matrix.rid == 'win-x64'
