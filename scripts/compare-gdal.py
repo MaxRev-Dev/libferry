@@ -9,9 +9,9 @@ import re
 import lief
 
 
-def unsuffix(name):
-    # libferry inserts -maxrev before the ABI version / extension.
-    return re.sub(r"-maxrev(?=(?:\.\d+)*\.(?:dll|dylib)$|\.so(?:\.|$))", "", name)
+def unsuffix(name, suffix):
+    # libferry inserts the chosen suffix before the ABI version / extension.
+    return re.sub(re.escape(suffix) + r"(?=(?:\.\d+)*\.(?:dll|dylib)$|\.so(?:\.|$))", "", name)
 
 
 def inventory(root):
@@ -52,13 +52,13 @@ def metadata(path):
     return None  # resources are compared by path, not binary metadata
 
 
-def compare_names(old, new, groups, other, file):
+def compare_names(old, new, groups, other, file, suffix):
     # Match only suffix changes (with unchanged import kind and path prefix).
     # All other changes, including case, paths, aliases and extra imports,
     # are reported verbatim rather than treated as equivalent.
     removed, added = old - new, new - old
     for (kind, name), count in sorted(added.items()):
-        original = (kind, unsuffix(name))
+        original = (kind, unsuffix(name, suffix))
         if original[1] != name and removed[original]:
             matched = min(count, removed[original])
             groups[kind] += matched
@@ -70,16 +70,16 @@ def compare_names(old, new, groups, other, file):
                 other[(direction, kind, name)].append(f"{file} ({count})" if count > 1 else file)
 
 
-def compare(output, package):
+def compare(output, package, suffix):
     actual, reference = inventory(output), inventory(package)
     pairs = {name: name for name in sorted(actual.keys() & reference.keys())}
     for name in sorted(actual.keys() - pairs.values()):
-        original = unsuffix(name)
+        original = unsuffix(name, suffix)
         if original in reference and original not in pairs:
             pairs[original] = name
     renamed = [name for name, dest in pairs.items() if name != dest]
     print(f"Files: package={len(reference)}, output={len(actual)}, "
-          f"matched={len(pairs)}, -maxrev renames={len(renamed)}")
+          f"matched={len(pairs)}, {suffix} renames={len(renamed)}")
     if renamed:
         print(f"Renamed package files: {', '.join(sorted(renamed))}")
     package_only = reference.keys() - pairs.keys()
@@ -96,7 +96,7 @@ def compare(output, package):
         if before is None or after is None:
             raise ValueError(f"native/resource mismatch: {old} -> {new}")
         native += 1
-        compare_names(before, after, groups, other, old)
+        compare_names(before, after, groups, other, old, suffix)
     print(f"Matched metadata: {native} native files, {len(pairs) - native} resources")
     print("Dependency/identity suffix replacements (by kind):")
     for kind, count in sorted(groups.items()):
@@ -115,10 +115,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="libferry output native directory")
     parser.add_argument("package", type=Path, help="reference package native directory")
+    parser.add_argument("--suffix", default="-vendor", help="expected rename suffix (default: -vendor)")
     parser.add_argument("--allow-differences", action="store_true", help="report differences without failing")
     args = parser.parse_args()
     try:
-        differences = compare(args.output, args.package)
+        differences = compare(args.output, args.package, args.suffix)
         return int(differences and not args.allow_differences)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"comparison failed: {error}\n")

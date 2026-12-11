@@ -33,7 +33,7 @@ enum Commands {
         /// Rename internal bundled libraries, preserving entry/keep names.
         #[arg(long, value_enum)]
         rename: Option<CliRenameMode>,
-        /// Fixed hyphenated suffix (e.g. -maxrev) for suffix mode.
+        /// Fixed hyphenated suffix (e.g. -vendor) for suffix mode.
         #[arg(long, allow_hyphen_values = true)]
         suffix: Option<String>,
         /// Basename glob exempt from renaming (repeatable).

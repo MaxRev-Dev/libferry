@@ -20,8 +20,7 @@ if needed. LIEF's build downloads its precompiled static library; libferry
 does **not** require a native loader or signing tool for staging. The CLI
 itself still links host runtime libraries.
 
-The first release is pending native CI validation. Release artifacts will be
-named `libferry-RID.tar.gz`, with separate SHA-256 checksums and license notices.
+Release archives are named `libferry-RID.tar.gz`, with separate SHA-256 checksums and license notices.
 
 ## 30-second example
 
@@ -31,7 +30,7 @@ From the checkout, using a committed trusted fixture:
 FIXTURE="$PWD/crates/libferry/tests/fixtures/binaries/linux-arm64"
 WORK="$(mktemp -d)"
 libferry plan --target linux-arm64 --seed "$FIXTURE/liba.so" \
-  --search-root "$FIXTURE" --rename suffix --suffix=-maxrev \
+  --search-root "$FIXTURE" --rename suffix --suffix=-vendor \
   --output "$WORK/bundle" --plan-file "$WORK/plan.json"
 libferry apply --plan-file "$WORK/plan.json"
 mv "$WORK/bundle" "$WORK/relocated"
