@@ -86,6 +86,10 @@ pub fn apply(plan: &Plan) -> Result<()> {
             permissions.set_mode(permissions.mode() | 0o200);
         }
         #[cfg(windows)]
+        #[allow(
+            clippy::permissions_set_readonly_false,
+            reason = "Windows clears a file attribute, not Unix mode bits"
+        )]
         permissions.set_readonly(false);
         fs::set_permissions(&staged, permissions)
             .map_err(|e| io_error("make staged native file writable", &staged, e))?;
