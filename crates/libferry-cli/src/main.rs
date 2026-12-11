@@ -208,6 +208,38 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 plan.target,
                 path.display()
             );
+            let native = plan
+                .files
+                .iter()
+                .filter(|f| f.kind == libferry::model::FileKind::Native);
+            if plan.target == Target::WinX64 {
+                use libferry::model::PeEditBackend::*;
+                let count = |method| {
+                    native
+                        .clone()
+                        .filter(|f| f.edits.pe_backend == method)
+                        .count()
+                };
+                println!(
+                    "PE edits: {} unchanged, {} in-place, {} appended section, {} padding, {} LIEF rebuild",
+                    count(None),
+                    count(Some(InPlace)),
+                    count(Some(AppendedSection)),
+                    count(Some(SectionPadding)),
+                    count(Some(LiefRebuild))
+                );
+            }
+            println!(
+                "Signing: {} ad-hoc, {} remove Authenticode, {} unchanged",
+                native.clone().filter(|f| f.sign).count(),
+                native
+                    .clone()
+                    .filter(|f| f.edits.remove_pe_signature)
+                    .count(),
+                native
+                    .filter(|f| !f.sign && !f.edits.remove_pe_signature)
+                    .count(),
+            );
             Ok(ExitCode::SUCCESS)
         }
         Commands::Apply { plan_file } => {

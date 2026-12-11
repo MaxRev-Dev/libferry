@@ -81,6 +81,18 @@ fn edit_and_verify(backend: PeEditBackend) {
         .find(|f| f.destination == "a.dll")
         .unwrap();
     assert_eq!(entry.edits.pe_backend, Some(backend));
+    let edits = serde_json::to_value(&entry.edits).unwrap();
+    let reason = edits["pe_fallback_reason"].as_str();
+    match backend {
+        PeEditBackend::InPlace => assert_eq!(reason, None),
+        PeEditBackend::AppendedSection => assert!(reason.unwrap().contains("longer names")),
+        PeEditBackend::SectionPadding => assert!(reason.unwrap().contains("no header room")),
+        PeEditBackend::LiefRebuild => {
+            assert!(reason.unwrap().contains("no header room"));
+            assert!(reason.unwrap().contains("no padding"));
+            assert!(reason.unwrap().contains("LIEF rebuild"));
+        }
+    }
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success);
     let a = config.output.join("a.dll");
@@ -562,6 +574,14 @@ fn overlay_stays_at_original_offset_and_blocks_new_section() {
         .find(|f| f.destination == "a.dll")
         .unwrap();
     assert_eq!(entry.edits.pe_backend, Some(PeEditBackend::SectionPadding));
+    assert!(
+        entry
+            .edits
+            .pe_fallback_reason
+            .as_deref()
+            .unwrap()
+            .contains("overlay present")
+    );
     // Apply must honor the planned method, not switch to the last-resort
     // rebuild just because a caller changes the saved plan.
     bundle

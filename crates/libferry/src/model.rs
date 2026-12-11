@@ -285,6 +285,9 @@ pub struct Edits {
     pub select_slice: Option<Architecture>,
     pub remove_pe_signature: bool,
     pub pe_backend: Option<PeEditBackend>,
+    /// Why longer PE names required a fallback from the in-place editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pe_fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

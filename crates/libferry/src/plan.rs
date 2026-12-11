@@ -507,7 +507,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 }
                 edits.remove_pe_signature = true;
             }
-            edits.pe_backend = crate::pe_edit::backend(
+            (edits.pe_backend, edits.pe_fallback_reason) = crate::pe_edit::backend(
                 source,
                 &crate::backend::parse_pe(source, config.target)?,
                 &edits,

@@ -399,21 +399,28 @@ fn write_payloads(
     Ok(())
 }
 
-/// Append one read-only initialized-data section. Never move an existing
-/// section, overwrite occupied header bytes or displace overlay data.
-fn append_names(
-    bytes: &mut Vec<u8>,
-    layout: &Layout,
-    payloads: &[Payload],
-) -> Result<Option<Vec<(u32, usize)>>> {
+fn append_refusal(bytes: &[u8], layout: &Layout) -> Option<&'static str> {
     let header = layout.header_end;
     if layout.sections.len() >= 96
         || header + SECTION_SIZE > layout.header_limit
         || bytes[header..header + SECTION_SIZE].iter().any(|b| *b != 0)
-        || bytes.len() > layout.raw_end as usize
     {
-        return Ok(None);
+        Some("no header room for another section")
+    } else if bytes.len() > layout.raw_end as usize {
+        Some("overlay present")
+    } else {
+        None
     }
+}
+
+/// Append one read-only initialized-data section after checking its header
+/// space and ensuring no overlay data would be displaced.
+fn append_names(
+    bytes: &mut Vec<u8>,
+    layout: &Layout,
+    payloads: &[Payload],
+) -> Result<Vec<(u32, usize)>> {
+    let header = layout.header_end;
     let mut size = 0u32;
     let mut offsets = Vec::new();
     for payload in payloads {
@@ -456,7 +463,7 @@ fn append_names(
         .map(|offset| (rva + offset, (raw + offset) as usize))
         .collect();
     write_payloads(bytes, payloads, &locations)?;
-    Ok(Some(locations))
+    Ok(locations)
 }
 
 /// First-fit placement in zero-filled, file-backed read-only section tails.
@@ -692,10 +699,10 @@ fn prepare(
     path: &Path,
     binary: &pe::Binary,
     edits: &Edits,
-) -> Result<(Option<PeEditBackend>, Vec<u8>)> {
+) -> Result<(Option<PeEditBackend>, Option<String>, Vec<u8>)> {
     validate_edits(path, binary, edits)?;
     if edits.imports.is_empty() && edits.self_identity.is_none() && !edits.remove_pe_signature {
-        return Ok((None, Vec::new()));
+        return Ok((None, None, Vec::new()));
     }
     let mut bytes = fs::read(path).map_err(|e| io_error("read PE", path, e))?;
     let all = name_edits(&bytes, binary, edits)?;
@@ -738,6 +745,7 @@ fn prepare(
         write_u32(&mut bytes, offset, 0)?;
         write_u32(&mut bytes, offset + 4, 0)?;
     }
+    let mut reason = None;
     let selected = if pending.is_empty() && long_forwards.is_empty() {
         PeEditBackend::InPlace
     } else {
@@ -778,13 +786,25 @@ fn prepare(
                 },
             );
         }
-        let (selected, locations) = if let Some(locations) =
-            append_names(&mut bytes, &layout, &payloads)?
-        {
-            (PeEditBackend::AppendedSection, locations)
+        let refusal = append_refusal(&bytes, &layout);
+        reason = Some(match refusal {
+            Some(why) => {
+                format!("longer names do not fit in place; appended section refused: {why}")
+            }
+            None => "longer names do not fit in place".into(),
+        });
+        let (selected, locations) = if refusal.is_none() {
+            (
+                PeEditBackend::AppendedSection,
+                append_names(&mut bytes, &layout, &payloads)?,
+            )
         } else if let Some(locations) = pad_names(&mut bytes, &layout, &payloads)? {
             (PeEditBackend::SectionPadding, locations)
         } else {
+            reason
+                .as_mut()
+                .unwrap()
+                .push_str("; no padding fits; LIEF rebuild required");
             if original_offset.is_some() {
                 return Err(Error::new(
                     "no PE name-section or padding space for longer forwarded exports",
@@ -813,19 +833,19 @@ fn prepare(
         }
         selected
     };
-    Ok((Some(selected), bytes))
+    Ok((Some(selected), reason, bytes))
 }
 
 pub(crate) fn backend(
     path: &Path,
     binary: &pe::Binary,
     edits: &Edits,
-) -> Result<Option<PeEditBackend>> {
-    prepare(path, binary, edits).map(|(selected, _)| selected)
+) -> Result<(Option<PeEditBackend>, Option<String>)> {
+    prepare(path, binary, edits).map(|(selected, reason, _)| (selected, reason))
 }
 
 pub(crate) fn capability(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()> {
-    if backend(path, binary, edits)? != edits.pe_backend {
+    if backend(path, binary, edits)?.0 != edits.pe_backend {
         return Err(Error::new(
             "recorded PE edit backend does not match required edits",
         ));
@@ -834,7 +854,7 @@ pub(crate) fn capability(path: &Path, binary: &pe::Binary, edits: &Edits) -> Res
 }
 
 pub(crate) fn patch(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()> {
-    let (selected, mut bytes) = prepare(path, binary, edits)?;
+    let (selected, _, mut bytes) = prepare(path, binary, edits)?;
     if selected != edits.pe_backend {
         return Err(Error::new(
             "recorded PE edit backend does not match required edits",
