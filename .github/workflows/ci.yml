@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -58,23 +59,41 @@ jobs:
           New-Item -ItemType Directory -Path $redist -Force
           Copy-Item $vcomp.FullName $redist
           "LIBFERRY_TEST_REDIST_ROOT=$redist" >> $env:GITHUB_ENV
-          "GDAL_NATIVE=$package/runtimes/win-x64/native" >> $env:GITHUB_ENV
+          $native = Join-Path $package 'runtimes/win-x64/native'
+          "GDAL_NATIVE=$native" >> $env:GITHUB_ENV
       - name: Tests (including native fixtures and optional cached GDAL)
         run: cargo test --workspace --locked -- --nocapture
       - name: Load real bundled GDAL on Windows
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
-          $bundle = Join-Path $env:RUNNER_TEMP 'gdal-bundle'
-          $plan = Join-Path $env:RUNNER_TEMP 'gdal-plan.json'
           $cli = Join-Path $PWD 'target/debug/libferry.exe'
-          & $cli plan --target win-x64 --seed "$env:GDAL_NATIVE/gdal.dll" --search-root $env:GDAL_NATIVE --redist-root $env:LIBFERRY_TEST_REDIST_ROOT --output $bundle --plan-file $plan --rename suffix --suffix=-test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $cli apply --plan-file $plan
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $cli check --target win-x64 --output $bundle
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $probe = Join-Path $PWD 'scripts/check-gdal-windows.py'
+          $original = Join-Path $env:GDAL_NATIVE 'gdal.dll'
+          $failed = $false
+
+          # The original package lacks vcomp140.dll. Only this baseline
+          # is allowed to consult the extra redist directory at load time.
           Push-Location $env:RUNNER_TEMP
-          python -c "import ctypes,sys; g=ctypes.WinDLL(sys.argv[1],winmode=0x1100); g.GDALVersionInfo.argtypes=[ctypes.c_char_p]; g.GDALVersionInfo.restype=ctypes.c_char_p; assert g.GDALVersionInfo(b'RELEASE_NAME')==b'3.13.3'" "$bundle/gdal.dll"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python $probe $original --label original --redist-root $env:LIBFERRY_TEST_REDIST_ROOT
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Original GDAL baseline did not load; see DLL probe diagnostics' }
           Pop-Location
+
+          foreach ($rename in @('none', 'suffix')) {
+            $bundle = Join-Path $env:RUNNER_TEMP "gdal-bundle-$rename"
+            $plan = Join-Path $env:RUNNER_TEMP "gdal-plan-$rename.json"
+            $renameArgs = @('--rename', $rename)
+            if ($rename -eq 'suffix') { $renameArgs += '--suffix=-test' }
+            & $cli plan --target win-x64 --seed $original --search-root $env:GDAL_NATIVE --redist-root $env:LIBFERRY_TEST_REDIST_ROOT --output $bundle --plan-file $plan @renameArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli apply --plan-file $plan
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli check --target win-x64 --output $bundle
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $dll = Join-Path $bundle 'gdal.dll'
+            Push-Location $env:RUNNER_TEMP
+            python $probe $dll --label $rename
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            Pop-Location
+          }
+          if ($failed) { exit 1 }
