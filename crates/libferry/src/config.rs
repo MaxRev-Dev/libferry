@@ -1,0 +1,545 @@
+//! Strict v1 TOML configuration, literal presets and target path mappings.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{
+    Error, FileRole, Result, SchemaVersion, Target, require_absolute, safe_component,
+    validate_relative_path,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seed {
+    pub path: PathBuf,
+    pub role: Option<FileRole>,
+    pub destination: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtraKind {
+    Data,
+    Plugin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Extra {
+    pub source: PathBuf,
+    pub kind: ExtraKind,
+    pub destination: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathMapping {
+    pub target_prefix: String,
+    pub host_root: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenameMode {
+    #[default]
+    None,
+    Suffix,
+    Hash,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rename {
+    pub mode: RenameMode,
+    pub suffix: Option<String>,
+    pub keep: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenamePatch {
+    pub mode: Option<RenameMode>,
+    pub suffix: Option<String>,
+    pub keep: Option<Vec<String>>,
+}
+
+impl Rename {
+    fn apply(&mut self, patch: RenamePatch) {
+        if let Some(value) = patch.mode {
+            self.mode = value;
+        }
+        if let Some(value) = patch.suffix {
+            self.suffix = Some(value);
+        }
+        if let Some(value) = patch.keep {
+            self.keep = value;
+        }
+    }
+}
+
+/// A saved effective system exclusion rule. Actual reviewed policy snapshots
+/// are introduced by T014, T027 and T037.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyRule {
+    pub id: String,
+    pub matcher: PolicyMatch,
+    pub hard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyMatch {
+    Basename(String),
+    PathPrefix(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub ids: Vec<String>,
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+    pub glibc_floor: String,
+    pub rules: Vec<PolicyRule>,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            ids: Vec::new(),
+            include: Vec::new(),
+            exclude: Vec::new(),
+            glibc_floor: "2.35".into(),
+            rules: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyPatch {
+    pub ids: Option<Vec<String>>,
+    pub include: Option<Vec<String>>,
+    pub exclude: Option<Vec<String>>,
+    pub glibc_floor: Option<String>,
+}
+
+impl Policy {
+    fn apply(&mut self, patch: PolicyPatch) {
+        if let Some(value) = patch.ids {
+            self.ids = value;
+        }
+        if let Some(value) = patch.include {
+            self.include = value;
+        }
+        if let Some(value) = patch.exclude {
+            self.exclude = value;
+        }
+        if let Some(value) = patch.glibc_floor {
+            self.glibc_floor = value;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachoIdentityStyle {
+    #[default]
+    LoaderRelative,
+    Rpath,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub library_dir: String,
+    pub executable_dir: String,
+    pub plugin_dir: String,
+    pub data_dir: String,
+    #[serde(default)]
+    pub macho_identity_style: MachoIdentityStyle,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutPatch {
+    pub library_dir: Option<String>,
+    pub executable_dir: Option<String>,
+    pub plugin_dir: Option<String>,
+    pub data_dir: Option<String>,
+    pub macho_identity_style: Option<MachoIdentityStyle>,
+}
+
+impl Layout {
+    fn apply(&mut self, patch: LayoutPatch) {
+        if let Some(value) = patch.library_dir {
+            self.library_dir = value;
+        }
+        if let Some(value) = patch.executable_dir {
+            self.executable_dir = value;
+        }
+        if let Some(value) = patch.plugin_dir {
+            self.plugin_dir = value;
+        }
+        if let Some(value) = patch.data_dir {
+            self.data_dir = value;
+        }
+        if let Some(value) = patch.macho_identity_style {
+            self.macho_identity_style = value;
+        }
+    }
+}
+
+/// Explicit config-file or CLI fields. Absence means keep the previous value.
+/// The schema version is mandatory when parsing a TOML file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigPatch {
+    pub schema_version: SchemaVersion,
+    pub target: Option<Target>,
+    pub output: Option<PathBuf>,
+    pub seeds: Option<Vec<Seed>>,
+    pub search_roots: Option<Vec<PathBuf>>,
+    pub redist_roots: Option<Vec<PathBuf>>,
+    pub path_mappings: Option<Vec<PathMapping>>,
+    pub executable_context: Option<PathBuf>,
+    pub policy: Option<PolicyPatch>,
+    pub rename: Option<RenamePatch>,
+    pub layout: Option<LayoutPatch>,
+    pub allow_pe_signature_loss: Option<bool>,
+    pub extras: Option<Vec<Extra>>,
+}
+
+impl ConfigPatch {
+    /// Parse a config file with paths relative to its absolute parent directory.
+    pub fn from_toml(text: &str, base: &Path) -> Result<Self> {
+        let mut patch: Self =
+            toml::from_str(text).map_err(|e| Error::new(format!("parse config: {e}")))?;
+        patch.resolve_paths(base)?;
+        Ok(patch)
+    }
+
+    fn resolve_paths(&mut self, base: &Path) -> Result<()> {
+        require_absolute(base, "config base directory")?;
+        fn resolve(path: &mut PathBuf, base: &Path) -> Result<()> {
+            if path.as_os_str().is_empty() {
+                return Err(Error::new("empty host path in configuration"));
+            }
+            if !path.is_absolute() {
+                *path = base.join(&*path);
+            }
+            require_absolute(path, "configured path")
+        }
+        for path in [&mut self.output, &mut self.executable_context]
+            .into_iter()
+            .flatten()
+        {
+            resolve(path, base)?;
+        }
+        for roots in [&mut self.search_roots, &mut self.redist_roots]
+            .into_iter()
+            .flatten()
+        {
+            for path in roots {
+                resolve(path, base)?;
+            }
+        }
+        for seed in self.seeds.iter_mut().flatten() {
+            resolve(&mut seed.path, base)?;
+        }
+        for extra in self.extras.iter_mut().flatten() {
+            resolve(&mut extra.source, base)?;
+        }
+        for mapping in self.path_mappings.iter_mut().flatten() {
+            resolve(&mut mapping.host_root, base)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresetTarget {
+    pub layout: Layout,
+    #[serde(default)]
+    pub policy: PolicyPatch,
+}
+
+/// A preset's literal layouts and policy selections, keyed by allowed RID.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preset {
+    pub schema_version: SchemaVersion,
+    #[serde(default)]
+    pub rename: RenamePatch,
+    pub targets: BTreeMap<Target, PresetTarget>,
+}
+
+impl Preset {
+    pub fn from_toml(text: &str) -> Result<Self> {
+        toml::from_str(text).map_err(|e| Error::new(format!("parse preset: {e}")))
+    }
+
+    pub fn flat() -> Result<Self> {
+        Self::from_toml(include_str!("../data/presets/flat.toml"))
+    }
+}
+
+/// Fully resolved configuration recorded in a saved plan. No ambient loader
+/// search paths, CLI values or host architecture defaults are consulted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub target: Target,
+    pub output: PathBuf,
+    pub seeds: Vec<Seed>,
+    pub search_roots: Vec<PathBuf>,
+    pub redist_roots: Vec<PathBuf>,
+    pub path_mappings: Vec<PathMapping>,
+    pub executable_context: Option<PathBuf>,
+    pub policy: Policy,
+    pub rename: Rename,
+    pub layout: Layout,
+    pub allow_pe_signature_loss: bool,
+    pub extras: Vec<Extra>,
+}
+
+impl Config {
+    /// Merge preset, file fields (parsed with `ConfigPatch::from_toml`) and
+    /// CLI fields, resolving CLI host paths relative to the explicit cwd.
+    pub fn merge(
+        preset: &Preset,
+        file: Option<ConfigPatch>,
+        mut cli: ConfigPatch,
+        cwd: &Path,
+    ) -> Result<Self> {
+        cli.resolve_paths(cwd)?;
+        let file = file.unwrap_or_default();
+        let target = cli
+            .target
+            .or(file.target)
+            .ok_or_else(|| Error::new("target is required"))?;
+        let selected = preset
+            .targets
+            .get(&target)
+            .ok_or_else(|| Error::new(format!("preset does not support {target}")))?;
+        let mut policy = Policy::default();
+        policy.apply(selected.policy.clone());
+        let mut rename = Rename::default();
+        rename.apply(preset.rename.clone());
+        let mut layout = selected.layout.clone();
+        for patch in [file.policy, cli.policy].into_iter().flatten() {
+            policy.apply(patch);
+        }
+        for patch in [file.rename, cli.rename].into_iter().flatten() {
+            rename.apply(patch);
+        }
+        for patch in [file.layout, cli.layout].into_iter().flatten() {
+            layout.apply(patch);
+        }
+        let config = Self {
+            target,
+            output: cli
+                .output
+                .or(file.output)
+                .ok_or_else(|| Error::new("output is required"))?,
+            seeds: cli.seeds.or(file.seeds).unwrap_or_default(),
+            search_roots: cli.search_roots.or(file.search_roots).unwrap_or_default(),
+            redist_roots: cli.redist_roots.or(file.redist_roots).unwrap_or_default(),
+            path_mappings: cli.path_mappings.or(file.path_mappings).unwrap_or_default(),
+            executable_context: cli.executable_context.or(file.executable_context),
+            policy,
+            rename,
+            layout,
+            allow_pe_signature_loss: cli
+                .allow_pe_signature_loss
+                .or(file.allow_pe_signature_loss)
+                .unwrap_or(false),
+            extras: cli.extras.or(file.extras).unwrap_or_default(),
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Validate structural configuration without inspecting or modifying files.
+    pub fn validate(&self) -> Result<()> {
+        require_absolute(&self.output, "output")?;
+        for root in self.search_roots.iter().chain(&self.redist_roots) {
+            require_absolute(root, "search/redist root")?;
+        }
+        if let Some(path) = &self.executable_context {
+            require_absolute(path, "executable context")?;
+        }
+        for seed in &self.seeds {
+            require_absolute(&seed.path, "seed path")?;
+            if seed.role == Some(FileRole::Data) {
+                return Err(Error::new("data files must use an extra, not a seed"));
+            }
+            if let Some(destination) = &seed.destination {
+                validate_relative_path(destination, false)?;
+            }
+        }
+        for extra in &self.extras {
+            require_absolute(&extra.source, "extra source")?;
+            validate_relative_path(&extra.destination, false)?;
+        }
+        for path in [
+            &self.layout.library_dir,
+            &self.layout.executable_dir,
+            &self.layout.plugin_dir,
+            &self.layout.data_dir,
+        ] {
+            validate_relative_path(path, true)?;
+        }
+        if self.target == Target::WinX64
+            && (self.layout.library_dir != self.layout.executable_dir
+                || self.layout.library_dir != self.layout.plugin_dir)
+        {
+            return Err(Error::new(
+                "PE executable, library and plugin directories must be flat",
+            ));
+        }
+        if self.rename.mode == RenameMode::Suffix
+            && !self
+                .rename
+                .suffix
+                .as_deref()
+                .is_some_and(|s| s.len() > 1 && s.starts_with('-') && safe_component(s))
+        {
+            return Err(Error::new(
+                "suffix rename requires a filesystem-safe hyphenated suffix",
+            ));
+        }
+        for glob in self
+            .rename
+            .keep
+            .iter()
+            .chain(&self.policy.include)
+            .chain(&self.policy.exclude)
+        {
+            if glob.is_empty() || glob.chars().any(|c| c.is_control() || "/\\:".contains(c)) {
+                return Err(Error::new(format!(
+                    "expected a basename glob, not {glob:?}"
+                )));
+            }
+        }
+        let normalize_name = |s: &str| {
+            if self.target == Target::WinX64 {
+                s.to_lowercase()
+            } else {
+                s.to_owned()
+            }
+        };
+        let excluded: BTreeSet<_> = self
+            .policy
+            .exclude
+            .iter()
+            .map(|s| normalize_name(s))
+            .collect();
+        for include in &self.policy.include {
+            if excluded.contains(&normalize_name(include)) {
+                return Err(Error::new(format!(
+                    "conflicting policy include/exclude {include:?}"
+                )));
+            }
+        }
+        let floor = self.policy.glibc_floor.split_once('.');
+        if !floor.is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok()) {
+            return Err(Error::new(format!(
+                "invalid glibc floor {:?}",
+                self.policy.glibc_floor
+            )));
+        }
+        let mut prefixes = BTreeSet::new();
+        for mapping in &self.path_mappings {
+            require_absolute(&mapping.host_root, "mapped host root")?;
+            let prefix = normalize_absolute_target(&mapping.target_prefix, self.target)?;
+            if !prefixes.insert(normalize_name(&prefix)) {
+                return Err(Error::new(format!(
+                    "duplicate mapped target prefix {:?}",
+                    mapping.target_prefix
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Map a target absolute path using the most specific component-boundary
+    /// match. No match means no mapping; never fall back to a host path.
+    pub fn map_target_path(&self, path: &str) -> Result<Option<PathBuf>> {
+        let path = normalize_absolute_target(path, self.target)?;
+        let windows = self.target == Target::WinX64;
+        let path_parts: Vec<_> = path.split('/').filter(|p| !p.is_empty()).collect();
+        let mut best: Option<(usize, PathBuf)> = None;
+        for mapping in &self.path_mappings {
+            let prefix = normalize_absolute_target(&mapping.target_prefix, self.target)?;
+            // Compare corresponding components instead of matching an arbitrary
+            // string prefix (e.g. /sdk must not match /sdk-other).
+            let prefix_parts: Vec<_> = prefix.split('/').filter(|p| !p.is_empty()).collect();
+            if prefix.starts_with("//") != path.starts_with("//")
+                || prefix_parts.len() > path_parts.len()
+                || !prefix_parts.iter().zip(&path_parts).all(|(a, b)| {
+                    if windows {
+                        a.to_lowercase() == b.to_lowercase()
+                    } else {
+                        a == b
+                    }
+                })
+            {
+                continue;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|(len, _)| prefix_parts.len() > *len)
+            {
+                let mut resolved = mapping.host_root.clone();
+                for part in &path_parts[prefix_parts.len()..] {
+                    resolved.push(part);
+                }
+                best = Some((prefix_parts.len(), resolved));
+            }
+        }
+        Ok(best.map(|(_, path)| path))
+    }
+}
+
+fn normalize_absolute_target(path: &str, target: Target) -> Result<String> {
+    let windows = target == Target::WinX64;
+    let normalized = if windows {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
+    let body = if windows {
+        if let Some(unc) = normalized.strip_prefix("//") {
+            // UNC requires at least server and share; device namespaces are not
+            // ordinary absolute target paths.
+            if unc.split('/').filter(|p| !p.is_empty()).count() < 2 {
+                return Err(Error::new(format!("invalid UNC target path {path:?}")));
+            }
+            unc
+        } else if normalized.as_bytes().get(1..3) == Some(b":/")
+            && normalized.as_bytes()[0].is_ascii_alphabetic()
+        {
+            &normalized[3..]
+        } else {
+            return Err(Error::new(format!(
+                "expected Windows absolute target path, got {path:?}"
+            )));
+        }
+    } else {
+        normalized
+            .strip_prefix('/')
+            .ok_or_else(|| Error::new(format!("expected absolute target path, got {path:?}")))?
+    };
+    let body = body.trim_end_matches('/');
+    if !body.is_empty() && !body.split('/').all(safe_component) {
+        return Err(Error::new(format!("invalid target path {path:?}")));
+    }
+    Ok(normalized.trim_end_matches('/').to_owned())
+}

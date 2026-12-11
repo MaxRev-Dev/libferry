@@ -5,14 +5,18 @@ using Homebrew rustup, add the toolchain to the current shell's PATH if necessar
 
 ```sh
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+```
+
+If the installed `stable` toolchain reports exactly Rust 1.100.1 (check
+`rustc +stable --version`) but rustup does not have the numeric toolchain
+name, run `export RUSTUP_TOOLCHAIN=stable` first to use the existing
+installation without downloading another copy.
+
+```sh
 cargo --version
 cargo build --workspace --locked
 cargo test --workspace --locked
 ```
-
-If the already-installed `stable` toolchain reports exactly Rust 1.100.1 but
-rustup does not yet have the numeric toolchain name, use
-`RUSTUP_TOOLCHAIN=stable` in that shell to use the existing installation.
 
 LIEF 1.0.0 is built with lief-build's ordinary precompiled static-library
 download. A developer who already has a matching precompiled LIEF installation

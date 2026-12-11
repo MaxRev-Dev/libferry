@@ -1,0 +1,46 @@
+schema_version = 1
+
+[rename]
+mode = "none"
+
+[targets.linux-x64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+[targets.linux-x64.policy]
+ids = ["linux-gnu"]
+
+[targets.linux-arm64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+[targets.linux-arm64.policy]
+ids = ["linux-gnu"]
+
+[targets.osx-x64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+macho_identity_style = "loader_relative"
+[targets.osx-x64.policy]
+ids = ["macos"]
+
+[targets.osx-arm64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+macho_identity_style = "loader_relative"
+[targets.osx-arm64.policy]
+ids = ["macos"]
+
+[targets.win-x64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+[targets.win-x64.policy]
+ids = ["windows"]

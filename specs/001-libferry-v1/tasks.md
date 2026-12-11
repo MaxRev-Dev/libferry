@@ -20,11 +20,11 @@ increment; earlier phases must remain green. Paths are repo-relative;
 
 ## Phase 2: Foundational
 
-- [ ] T006 Write failing focused config/plan contract tests in crates/libferry/tests/contract.rs (five RIDs, schema versions/unknown fields, merge precedence, deterministic order and invalid path rejection).
-- [ ] T007 Implement target, metadata, plan and error/report structs with strict serde JSON in crates/libferry/src/model.rs (FR-002/005/017).
-- [ ] T008 Implement TOML parsing and preset → config → CLI merge, target/path mapping, policy rule data and literal flat preset in crates/libferry/src/config.rs and crates/libferry/data/presets/flat.toml (FR-002/004/015).
-- [ ] T009 Define EditingBackend and SigningBackend in crates/libferry/src/backend.rs and crates/libferry/src/sign.rs; expose minimal public types/modules from crates/libferry/src/lib.rs (FR-001/012/014).
-- [ ] T010 Run focused contract tests for crates/libferry/tests/contract.rs, validate configuration and plan serialization; stale digest tests are in US1.
+- [x] T006 Write failing focused config/plan contract tests in crates/libferry/tests/contract.rs (five RIDs, schema versions/unknown fields, merge precedence, deterministic order and invalid path rejection).
+- [x] T007 Implement target, metadata, plan and error/report structs with strict serde JSON in crates/libferry/src/model.rs (FR-002/005/017).
+- [x] T008 Implement TOML parsing and preset → config → CLI merge, target/path mapping, policy rule data and literal flat preset in crates/libferry/src/config.rs and crates/libferry/data/presets/flat.toml (FR-002/004/015).
+- [x] T009 Define EditingBackend and SigningBackend in crates/libferry/src/backend.rs and crates/libferry/src/sign.rs; expose minimal public types/modules from crates/libferry/src/lib.rs (FR-001/012/014).
+- [x] T010 Run focused contract tests for crates/libferry/tests/contract.rs, validate configuration and plan serialization; stale digest tests are in US1.
 
 **Checkpoint**: Shared model, strict config and plan contract ready.
 
