@@ -517,6 +517,17 @@ pub fn plan(config: &Config) -> Result<Plan> {
             LiefBackend.check_capability(source, config.target, &edits)?;
         }
         let sign = metadata.requires_signing(&edits);
+        if sign && metadata.signature == crate::model::SignatureState::Invalid {
+            let mut diagnostic = resolve::contextual(
+                Error::new("invalid Mach-O signature will be replaced with an ad-hoc signature"),
+                &config,
+                source,
+                None,
+            )
+            .0;
+            diagnostic.severity = crate::model::Severity::Warning;
+            warnings.push(diagnostic);
+        }
         files.push(PlannedFile {
             source: source.clone(),
             sha256: digest.clone(),

@@ -149,7 +149,12 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     config.layout.macho_identity_style = MachoIdentityStyle::Rpath;
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files.len(), 3);
-    assert_eq!(bundle.warnings.len(), 1);
+    // This deliberately modified signed fixture also receives an invalid
+    // signature warning; its weak edge remains a distinct planned warning.
+    assert!(bundle.warnings.iter().any(|warning| {
+        warning.dependency.as_deref() == Some("@loader_path/absent.dylib")
+            && warning.severity == libferry::model::Severity::Warning
+    }));
     apply(&bundle).unwrap();
     let report = check(&config).unwrap();
     assert!(report.success);
@@ -228,6 +233,13 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files[0].edits, Default::default());
     assert!(bundle.files[0].sign);
+    assert!(bundle.warnings.iter().any(|warning| {
+        warning.severity == libferry::model::Severity::Warning
+            && warning.binary.as_ref() == Some(&source)
+            && warning.target == Some(Target::OsxArm64)
+            && warning.message.contains("invalid Mach-O signature")
+            && warning.message.contains("ad-hoc")
+    }));
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success);
     assert_eq!(fs::read(source).unwrap(), invalid);

@@ -145,8 +145,9 @@ ids = ["linux-gnu"]
   runtime version compatibility remains the caller's responsibility.
   See [policy provenance](policies.md).
 - PE uses case-insensitive names and a flat loading directory. VC runtime
-  DLLs come from explicit roots. Forwarded exports are required dependencies,
-  including ordinal forwards; the same system policy applies to them.
+  DLLs come from explicit roots. Forwarded export targets, including ordinal
+  forwards, are treated as required dependencies; supply them via search roots
+  if a DLL forwards to a non-system DLL. The same system policy applies to them.
   Fitting import, delay-import, forwarder and renamed export identity names
   are patched in place; longer names use a single read-only `.dllname`
   section or existing read-only section padding, then a supported LIEF
