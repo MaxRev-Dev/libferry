@@ -1,0 +1,22 @@
+# Third-party notices
+
+libferry is licensed under MIT OR Apache-2.0; these licenses are in
+`LICENSE-MIT` and `LICENSE-APACHE`.
+
+## LIEF
+
+LIEF (https://github.com/lief-project/LIEF), including the Rust bindings,
+is licensed under Apache-2.0. LIEF is linked statically into the release CLI;
+redistributions must include the applicable LIEF licenses, copyright and
+NOTICE text, including notices for its embedded third-party components.
+
+## Policy data
+
+The v1 policy snapshots will be derived from auditwheel, delvewheel,
+delocate-style system paths and the AppImage exclusion list. Before vendoring
+each snapshot, record its exact upstream version/revision, source hash,
+license and redistribution notices in `docs/policies.md`, and retain any
+required upstream license text and attribution in distributions.
+
+This is an initial notice inventory. Complete applicable third-party notices
+and license texts for all distributed dependencies before releasing artifacts.

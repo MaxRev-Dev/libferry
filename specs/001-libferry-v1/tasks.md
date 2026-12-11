@@ -10,11 +10,11 @@ increment; earlier phases must remain green. Paths are repo-relative;
 
 ## Phase 1: Setup
 
-- [ ] T001 Pin Rust 1.100.1 in rust-toolchain.toml (already installed on macOS via Homebrew rustup); set PATH as documented, no installation task.
-- [ ] T002 [P] Document macOS host PATH, optional local LIEF override and local linux/arm64 Rust Docker test command in docs/usage.md (Docker already available; CI loads natively).
-- [ ] T003 [P] Create Cargo.toml, crates/libferry/Cargo.toml and crates/libferry-cli/Cargo.toml with minimal crate entry points in crates/libferry/src/lib.rs and crates/libferry-cli/src/main.rs; edition 2024, dependencies from plan; generate Cargo.lock and build using normal lief-build.
-- [ ] T004 [P] Add .gitignore, LICENSE-MIT, LICENSE-APACHE and initial THIRD-PARTY-NOTICES.md including LIEF and vendored data notice requirements.
-- [ ] T005 [P] Create one crates/libferry/tests/fixtures/build.sh using zig cc cross targets and macOS lipo to generate small trusted ELF, PE and Mach-O fixtures for all five RIDs (include runnable dependency chain and fat input); commit in crates/libferry/tests/fixtures/binaries/ so CI does not require Zig/lipo. No fixture manifests or per-format frameworks.
+- [x] T001 Pin Rust 1.100.1 in rust-toolchain.toml (already installed on macOS via Homebrew rustup); set PATH as documented, no installation task.
+- [x] T002 [P] Document macOS host PATH, optional local LIEF override and local linux/arm64 Rust Docker test command in docs/usage.md (Docker already available; CI loads natively).
+- [x] T003 [P] Create Cargo.toml, crates/libferry/Cargo.toml and crates/libferry-cli/Cargo.toml with minimal crate entry points in crates/libferry/src/lib.rs and crates/libferry-cli/src/main.rs; edition 2024, dependencies from plan; generate Cargo.lock and build using normal lief-build.
+- [x] T004 [P] Add .gitignore, LICENSE-MIT, LICENSE-APACHE and initial THIRD-PARTY-NOTICES.md including LIEF and vendored data notice requirements.
+- [x] T005 [P] Create one crates/libferry/tests/fixtures/build.sh using zig cc cross targets and macOS lipo to generate small trusted ELF, PE and Mach-O fixtures for all five RIDs (include runnable dependency chain and fat input); commit in crates/libferry/tests/fixtures/binaries/ so CI does not require Zig/lipo. No fixture manifests or per-format frameworks.
 
 **Checkpoint**: Workspace builds, shared tiny binaries available.
 
