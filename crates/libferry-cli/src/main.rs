@@ -22,28 +22,34 @@ enum Commands {
     Plan {
         #[command(flatten)]
         settings: Settings,
+        /// Native entry file to bundle (repeatable).
         #[arg(long = "seed")]
         seeds: Vec<PathBuf>,
+        /// Directory of target libraries to search in order (repeatable).
         #[arg(long = "search-root")]
         search_roots: Vec<PathBuf>,
+        /// Directory containing target Visual C++ redistributables (repeatable).
         #[arg(long = "redist-root")]
         redist_roots: Vec<PathBuf>,
+        /// Allow edits that remove Authenticode signatures from PE files.
         #[arg(long)]
         allow_pe_signature_loss: bool,
         /// Rename internal bundled libraries, preserving entry/keep names.
         #[arg(long, value_enum)]
         rename: Option<CliRenameMode>,
-        /// Fixed hyphenated suffix (e.g. -vendor) for suffix mode.
+        /// Fixed hyphenated suffix (e.g. -vendor); implies suffix rename mode.
         #[arg(long, allow_hyphen_values = true)]
         suffix: Option<String>,
         /// Basename glob exempt from renaming (repeatable).
         #[arg(long = "keep")]
         keep: Vec<String>,
+        /// Saved plan JSON path (must not already exist).
         #[arg(long)]
         plan_file: PathBuf,
     },
     /// Apply a saved plan to a new output directory.
     Apply {
+        /// Path to the saved plan JSON to apply.
         #[arg(long)]
         plan_file: PathBuf,
     },
@@ -51,6 +57,7 @@ enum Commands {
     Check {
         #[command(flatten)]
         settings: Settings,
+        /// Emit the structured check report as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -75,8 +82,10 @@ impl From<CliRenameMode> for RenameMode {
 
 #[derive(Args)]
 struct Settings {
+    /// Required target RID (CLI or config): linux-x64, linux-arm64, osx-x64, osx-arm64, win-x64.
     #[arg(long)]
     target: Option<Target>,
+    /// Bundle directory (new for plan, existing for check; required via CLI or config).
     #[arg(long)]
     output: Option<PathBuf>,
     /// Built-in preset name (flat, nuget, jni, macos-app, appdir) or custom TOML path.
