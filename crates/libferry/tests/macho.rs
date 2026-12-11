@@ -147,6 +147,18 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     );
     config.executable_context = Some(input.join("host"));
     config.layout.macho_identity_style = MachoIdentityStyle::Rpath;
+    let mut collision = config.clone();
+    collision.seeds.push(Seed {
+        path: deps.join("libc-fixture.1.dylib"),
+        role: None,
+        destination: Some("Absent.dylib".into()),
+    });
+    assert!(
+        plan(&collision)
+            .unwrap_err()
+            .to_string()
+            .contains("unresolved weak dependency would collide")
+    );
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files.len(), 3);
     // This deliberately modified signed fixture also receives an invalid

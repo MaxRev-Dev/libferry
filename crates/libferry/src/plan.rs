@@ -416,10 +416,10 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 Edge::MissingWeak(reason) => {
                     let name = import.name.rsplit('/').next().unwrap_or(&import.name);
                     flat_name(name)?;
-                    if names
-                        .values()
-                        .any(|(destination, _, _)| leaf(destination) == name)
-                    {
+                    if names.values().any(|(destination, _, _)| {
+                        config.target.destination_key(leaf(destination))
+                            == config.target.destination_key(name)
+                    }) {
                         return Err(resolve::contextual(
                             Error::new(
                                 "unresolved weak dependency would collide with a bundled filename",
