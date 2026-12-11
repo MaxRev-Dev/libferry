@@ -1,4 +1,179 @@
-use clap as _;
-use libferry as _;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
-fn main() {}
+use clap::{Args, Parser, Subcommand};
+use libferry::config::{ConfigPatch, Preset, Seed};
+use libferry::model::Diagnostic;
+use libferry::{Config, Error, Plan, Result, Target, apply, check, plan};
+
+#[derive(Parser)]
+#[command(version, about = "Plan, stage and verify native library bundles")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Discover the required dependency closure and save a read-only plan.
+    Plan {
+        #[command(flatten)]
+        settings: Settings,
+        #[arg(long = "seed")]
+        seeds: Vec<PathBuf>,
+        #[arg(long = "search-root")]
+        search_roots: Vec<PathBuf>,
+        #[arg(long)]
+        plan_file: PathBuf,
+    },
+    /// Apply a saved plan to a new output directory.
+    Apply {
+        #[arg(long)]
+        plan_file: PathBuf,
+    },
+    /// Check an existing flat bundle independently.
+    Check {
+        #[command(flatten)]
+        settings: Settings,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Args)]
+struct Settings {
+    #[arg(long)]
+    target: Option<Target>,
+    #[arg(long)]
+    output: Option<PathBuf>,
+    /// Optional strict v1 TOML configuration for the flat layout and policy.
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+
+fn configuration(settings: Settings, seeds: Vec<PathBuf>, roots: Vec<PathBuf>) -> Result<Config> {
+    let cwd = std::env::current_dir().map_err(|e| Error::new(format!("current directory: {e}")))?;
+    let file = settings
+        .config
+        .map(|path| {
+            let path = cwd.join(path);
+            let text = fs::read_to_string(&path)
+                .map_err(|e| Error::new(format!("read config {}: {e}", path.display())))?;
+            ConfigPatch::from_toml(
+                &text,
+                path.parent()
+                    .ok_or_else(|| Error::new("config has no parent directory"))?,
+            )
+        })
+        .transpose()?;
+    Config::merge(
+        &Preset::flat()?,
+        file,
+        ConfigPatch {
+            target: settings.target,
+            output: settings.output,
+            seeds: (!seeds.is_empty()).then(|| {
+                seeds
+                    .into_iter()
+                    .map(|path| Seed {
+                        path,
+                        role: None,
+                        destination: None,
+                    })
+                    .collect()
+            }),
+            search_roots: (!roots.is_empty()).then_some(roots),
+            ..Default::default()
+        },
+        &cwd,
+    )
+}
+
+fn finding(diagnostic: Diagnostic) {
+    eprintln!("{}", Error(diagnostic));
+}
+
+fn read_plan(path: &Path) -> Result<Plan> {
+    let json = fs::read_to_string(path)
+        .map_err(|e| Error::new(format!("read plan {}: {e}", path.display())))?;
+    Plan::from_json(&json)
+}
+
+fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
+    let operation = |error| (1, error);
+    let config_error = |error| (2, error);
+    match command {
+        Commands::Plan {
+            settings,
+            seeds,
+            search_roots,
+            plan_file,
+        } => {
+            let config = configuration(settings, seeds, search_roots).map_err(config_error)?;
+            if config.seeds.is_empty() {
+                return Err(config_error(Error::new(
+                    "at least one --seed or configured seed is required",
+                )));
+            }
+            let plan = plan(&config).map_err(operation)?;
+            let path = std::env::current_dir()
+                .map_err(|e| operation(Error::new(format!("current directory: {e}"))))?
+                .join(plan_file);
+            plan.save(&path).map_err(operation)?;
+            for warning in plan.warnings {
+                finding(warning);
+            }
+            println!(
+                "Planned {} native files for {} in {}",
+                plan.files.len(),
+                plan.target,
+                path.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Apply { plan_file } => {
+            let plan = read_plan(&plan_file).map_err(operation)?;
+            apply(&plan).map_err(operation)?;
+            println!(
+                "Staged and verified {} native files in {}",
+                plan.files.len(),
+                plan.output_root.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Check { settings, json } => {
+            let config = configuration(settings, Vec::new(), Vec::new()).map_err(config_error)?;
+            let report = check(&config).map_err(operation)?;
+            if json {
+                let text = serde_json::to_string_pretty(&report)
+                    .map_err(|e| operation(Error::new(format!("render check report: {e}"))))?;
+                println!("{text}");
+            } else {
+                for item in report.findings {
+                    finding(item);
+                }
+                if report.success {
+                    println!("Bundle check passed: {}", config.output.display());
+                }
+            }
+            Ok(if report.success {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse().command) {
+        Ok(status) => status,
+        Err((status, error)) => {
+            eprintln!("error: {error}");
+            ExitCode::from(status)
+        }
+    }
+}

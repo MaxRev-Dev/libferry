@@ -12,6 +12,10 @@ NOTICE text, including notices for its embedded third-party components.
 
 ## Policy data
 
+The Linux policy includes data derived from auditwheel 6.8.2 (MIT); retain
+[its MIT notice](crates/libferry/data/policies/AUDITWHEEL-LICENSE) and
+[policy provenance](docs/policies.md) in distributions.
+
 The v1 policy snapshots will be derived from auditwheel, delvewheel,
 delocate-style system paths and the AppImage exclusion list. Before vendoring
 each snapshot, record its exact upstream version/revision, source hash,

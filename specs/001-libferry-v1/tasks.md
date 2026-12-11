@@ -35,18 +35,18 @@ apply, move output, standalone check, native trusted fixture load at glibc floor
 
 ### Tests first
 
-- [ ] T011 [P] [US1] Add failing ELF fixture workflow tests in crates/libferry/tests/elf.rs: recursive closure/cycle, RPATH/RUNPATH and ordered roots, aliases, system exclusion, target mismatch/floor, missing dependency, relative lookup and native load (use matching Linux fixture on x64/arm64); stale plan, unsafe path/conflict, existing output and bad write must fail without source mutation.
-- [ ] T012 [P] [US1] Add a few failing CLI end-to-end plan/apply/check and negative exit tests in crates/libferry-cli/tests/cli.rs; assert deterministic plan and standalone check.
+- [x] T011 [P] [US1] Add failing ELF fixture workflow tests in crates/libferry/tests/elf.rs: recursive closure/cycle, RPATH/RUNPATH and ordered roots, aliases, system exclusion, target mismatch/floor, missing dependency, relative lookup and native load (use matching Linux fixture on x64/arm64); stale plan, unsafe path/conflict, existing output and bad write must fail without source mutation.
+- [x] T012 [P] [US1] Add a few failing CLI end-to-end plan/apply/check and negative exit tests in crates/libferry-cli/tests/cli.rs; assert deterministic plan and standalone check.
 
 ### Implement
 
-- [ ] T013 [P] [US1] Implement LIEF ELF inspect and relative-path edit support in crates/libferry/src/backend.rs (DT_NEEDED/SONAME, RPATH/RUNPATH, versions; fresh-parse validation) (FR-007/012).
-- [ ] T014 [P] [US1] Vendor reviewed auditwheel-derived glibc/standard-runtime policy in crates/libferry/data/policies/linux-gnu.toml; hard glibc/loader exclusion, floor 2.35, soft overrides in crates/libferry/src/config.rs; document source/revision/hash/license in docs/policies.md (FR-004/007).
-- [ ] T015 [US1] Implement shared recursive graph traversal and ELF resolver in crates/libferry/src/resolve.rs and crates/libferry/src/resolve/elf.rs: loader-context ordering, explicit roots, target compatibility, system edge reasons, cycles and alias handling (FR-003/004/007).
-- [ ] T016 [US1] Implement deterministic flat planning in crates/libferry/src/plan.rs with canonical names, conflicts, relative RUNPATH, sources/SHA-256, edge/edits and effective config (FR-005/007).
-- [ ] T017 [US1] Implement standalone ELF check in crates/libferry/src/check.rs: output-only resolution, leaked system libs, glibc floor, identities, malformed/empty bundle (FR-013).
-- [ ] T018 [US1] Implement temp sibling copy/edit/verify/check/rename in crates/libferry/src/apply.rs: reject stale hashes (check copied bytes before edits), existing output, unsafe paths and mismatches; clean temp on failure (FR-006/012).
-- [ ] T019 [US1] Expose core functions in crates/libferry/src/lib.rs, wire clap commands and diagnostics in crates/libferry-cli/src/main.rs; run contract, CLI and ELF tests including relocated trusted load using local Docker on macOS (FR-001/017; SC-001/002/006).
+- [x] T013 [P] [US1] Implement LIEF ELF inspect and relative-path edit support in crates/libferry/src/backend.rs (DT_NEEDED/SONAME, RPATH/RUNPATH, versions; fresh-parse validation) (FR-007/012).
+- [x] T014 [P] [US1] Vendor reviewed auditwheel-derived glibc/standard-runtime policy in crates/libferry/data/policies/linux-gnu.toml; hard glibc/loader exclusion, floor 2.35, soft overrides in crates/libferry/src/config.rs; document source/revision/hash/license in docs/policies.md (FR-004/007).
+- [x] T015 [US1] Implement shared recursive graph traversal and ELF resolver in crates/libferry/src/resolve.rs and crates/libferry/src/resolve/elf.rs: loader-context ordering, explicit roots, target compatibility, system edge reasons, cycles and alias handling (FR-003/004/007).
+- [x] T016 [US1] Implement deterministic flat planning in crates/libferry/src/plan.rs with canonical names, conflicts, relative RUNPATH, sources/SHA-256, edge/edits and effective config (FR-005/007).
+- [x] T017 [US1] Implement standalone ELF check in crates/libferry/src/check.rs: output-only resolution, leaked system libs, glibc floor, identities, malformed/empty bundle (FR-013).
+- [x] T018 [US1] Implement temp sibling copy/edit/verify/check/rename in crates/libferry/src/apply.rs: reject stale hashes (check copied bytes before edits), existing output, unsafe paths and mismatches; clean temp on failure (FR-006/012).
+- [x] T019 [US1] Expose core functions in crates/libferry/src/lib.rs, wire clap commands and diagnostics in crates/libferry-cli/src/main.rs; run contract, CLI and ELF tests including relocated trusted load using local Docker on macOS (FR-001/017; SC-001/002/006).
 
 **Checkpoint**: Flat ELF plan/apply/check works and fixture loads after relocation.
 

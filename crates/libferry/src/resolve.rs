@@ -1,0 +1,159 @@
+//! Recursive native closure discovery. Only the ELF resolver is enabled in US1.
+
+mod elf;
+
+use crate::{
+    Config, EditingBackend,
+    backend::LiefBackend,
+    model::{BinaryMetadata, Error, Import, Result},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub(crate) struct Node {
+    pub metadata: BinaryMetadata,
+    pub edges: Vec<(Import, Edge)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Bundled(PathBuf),
+    System(String),
+}
+
+pub(crate) fn contextual(
+    mut error: Error,
+    config: &Config,
+    path: &Path,
+    dependency: Option<&str>,
+) -> Error {
+    error.0.target = Some(config.target);
+    error.0.binary = Some(path.to_path_buf());
+    if let Some(dependency) = dependency {
+        error.0.dependency = Some(dependency.to_owned());
+    }
+    error
+}
+
+pub(crate) fn canonical_file(path: &Path) -> Result<PathBuf> {
+    let source = path
+        .canonicalize()
+        .map_err(|e| Error::new(format!("resolve {}: {e}", path.display())))?;
+    if !source.is_file() {
+        return Err(Error::new(format!(
+            "not a regular source file: {}",
+            path.display()
+        )));
+    }
+    Ok(source)
+}
+
+pub(crate) fn inspect(config: &Config, source: &Path) -> Result<BinaryMetadata> {
+    let metadata = LiefBackend.inspect(source, config.target)?;
+    config
+        .policy
+        .check_versions(&metadata)
+        .map_err(|e| contextual(e, config, source, None))?;
+    let basename = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| Error::new("non-UTF-8 source name"))?;
+    for name in std::iter::once(basename).chain(metadata.self_identity.as_deref()) {
+        if let Some(rule) = config.policy.excluded(name)? {
+            return Err(contextual(
+                Error::new(format!("system library must not be bundled ({rule})")),
+                config,
+                source,
+                Some(name),
+            ));
+        }
+    }
+    Ok(metadata)
+}
+
+/// Preserve a symlink alias's loader directory while deduplicating its
+/// canonical source. Revisit different loader contexts and reject divergent
+/// resolutions rather than silently choosing a single result for all contexts.
+pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
+    let mut queue: VecDeque<_> = config
+        .seeds
+        .iter()
+        .map(|seed| (seed.path.clone(), Vec::<PathBuf>::new()))
+        .collect();
+    let mut nodes: BTreeMap<PathBuf, Node> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut names = BTreeMap::<String, PathBuf>::new();
+    while let Some((loaded, inherited)) = queue.pop_front() {
+        let source = canonical_file(&loaded)?;
+        let loaded = loaded
+            .parent()
+            .ok_or_else(|| Error::new("source has no parent"))?
+            .canonicalize()
+            .map_err(|e| Error::new(format!("resolve loader directory: {e}")))?
+            .join(
+                loaded
+                    .file_name()
+                    .ok_or_else(|| Error::new("source has no filename"))?,
+            );
+        if !seen.insert((source.clone(), loaded.clone(), inherited.clone())) {
+            continue;
+        }
+        let metadata = if let Some(node) = nodes.get(&source) {
+            node.metadata.clone()
+        } else {
+            inspect(config, &source)?
+        };
+        let child_rpath = elf::inherited_paths(config, &loaded, &metadata, &inherited)
+            .map_err(|e| contextual(e, config, &source, None))?;
+        let mut edges = Vec::new();
+        for import in &metadata.imports {
+            let result = (|| -> Result<Edge> {
+                if let Some(rule) = config.policy.excluded(&import.name)? {
+                    if import.name.contains(['/', '$']) {
+                        return Err(Error::new("system dependencies must use a basename, not a build-specific path"));
+                    }
+                    return Ok(Edge::System(rule));
+                }
+                let paths = elf::candidates(config, &loaded, &metadata, &inherited, &import.name)?;
+                for path in &paths {
+                    match fs::symlink_metadata(path) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(e) => return Err(Error::new(format!("inspect candidate {}: {e}", path.display()))),
+                        Ok(_) => {}
+                    }
+                    let resolved = canonical_file(path)?;
+                    // The chosen target must be compatible; do not silently
+                    // bypass a conflicting candidate to use a later root.
+                    if let Some(previous) = names.get(&import.name)
+                        && previous != &resolved
+                    {
+                        return Err(Error::new(format!("conflicting resolutions of {}: {} and {}", import.name, previous.display(), resolved.display())));
+                    }
+                    names.insert(import.name.clone(), resolved.clone());
+                    queue.push_back((path.clone(), child_rpath.clone()));
+                    return Ok(Edge::Bundled(resolved));
+                }
+                let mut err = Error::new("required ELF dependency not found; provide an explicit target search root or mapping");
+                err.0.attempted_paths = paths;
+                Err(err)
+            })().map_err(|e| contextual(e, config, &source, Some(&import.name)))?;
+            edges.push((import.clone(), result));
+        }
+        if let Some(previous) = nodes.get(&source) {
+            if previous.edges != edges {
+                return Err(contextual(
+                    Error::new("conflicting dependency resolution across ELF loader contexts"),
+                    config,
+                    &source,
+                    None,
+                ));
+            }
+        } else {
+            nodes.insert(source, Node { metadata, edges });
+        }
+    }
+    Ok(nodes)
+}

@@ -328,7 +328,8 @@ impl Plan {
             ));
         }
         let mut destinations = BTreeSet::new();
-        let case_insensitive = self.target == Target::WinX64 || cfg!(windows);
+        let case_insensitive =
+            self.target == Target::WinX64 || cfg!(any(windows, target_os = "macos"));
         for file in &self.files {
             require_absolute(&file.source, "planned source")?;
             validate_relative_path(&file.destination, false)?;

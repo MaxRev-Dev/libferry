@@ -1929,6 +1929,7 @@ version = "0.1.0"
 dependencies = [
  "apple-codesign",
  "lief",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -1942,6 +1943,8 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "libferry",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

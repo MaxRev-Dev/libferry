@@ -81,8 +81,7 @@ impl Rename {
     }
 }
 
-/// A saved effective system exclusion rule. Actual reviewed policy snapshots
-/// are introduced by T014, T027 and T037.
+/// A saved effective system exclusion rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyRule {
@@ -329,6 +328,9 @@ impl Config {
             .get(&target)
             .ok_or_else(|| Error::new(format!("preset does not support {target}")))?;
         let mut policy = Policy::default();
+        if target.os() == crate::model::TargetOs::Linux {
+            policy.glibc_floor = linux_policy()?.glibc_floor;
+        }
         policy.apply(selected.policy.clone());
         let mut rename = Rename::default();
         rename.apply(preset.rename.clone());
@@ -341,6 +343,9 @@ impl Config {
         }
         for patch in [file.layout, cli.layout].into_iter().flatten() {
             layout.apply(patch);
+        }
+        if target.os() == crate::model::TargetOs::Linux {
+            policy.rules = linux_rules(&policy.ids)?;
         }
         let config = Self {
             target,
@@ -448,6 +453,13 @@ impl Config {
                 )));
             }
         }
+        if self.target.os() == crate::model::TargetOs::Linux
+            && self.policy.rules != linux_rules(&self.policy.ids)?
+        {
+            return Err(Error::new(
+                "effective Linux policy does not match the reviewed policy rules",
+            ));
+        }
         let floor = self.policy.glibc_floor.split_once('.');
         if !floor.is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok()) {
             return Err(Error::new(format!(
@@ -542,4 +554,159 @@ fn normalize_absolute_target(path: &str, target: Target) -> Result<String> {
         return Err(Error::new(format!("invalid target path {path:?}")));
     }
     Ok(normalized.trim_end_matches('/').to_owned())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinuxPolicyData {
+    schema_version: SchemaVersion,
+    id: String,
+    glibc_floor: String,
+    hard: Vec<String>,
+    soft: Vec<String>,
+    targets: BTreeMap<Target, LinuxTargetPolicy>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinuxTargetPolicy {
+    interpreter: String,
+    glibc_versions: Vec<String>,
+}
+
+fn linux_policy() -> Result<LinuxPolicyData> {
+    let data: LinuxPolicyData = toml::from_str(include_str!("../data/policies/linux-gnu.toml"))
+        .map_err(|e| Error::new(format!("parse linux policy: {e}")))?;
+    let _ = data.schema_version;
+    Ok(data)
+}
+
+pub(crate) fn linux_interpreter(target: Target) -> Result<String> {
+    linux_policy()?
+        .targets
+        .remove(&target)
+        .map(|t| t.interpreter)
+        .ok_or_else(|| Error::new(format!("no ELF policy for {target}")))
+}
+
+fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
+    let data = linux_policy()?;
+    if ids.iter().any(|id| *id != data.id) {
+        return Err(Error::new(format!("unsupported Linux policy IDs {ids:?}")));
+    }
+    // Even an empty selection cannot disable glibc exclusion.
+    Ok(data
+        .hard
+        .into_iter()
+        .map(|name| (name, true))
+        .chain(
+            data.soft
+                .into_iter()
+                .filter(|_| ids.contains(&data.id))
+                .map(|name| (name, false)),
+        )
+        .map(|(name, hard)| PolicyRule {
+            id: format!("{}:{name}", data.id),
+            matcher: PolicyMatch::Basename(name),
+            hard,
+        })
+        .collect())
+}
+
+/// Simple basename globs: '*' matches zero or more characters and '?' one.
+fn glob_matches(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<_> = pattern.chars().collect();
+    let name: Vec<_> = name.chars().collect();
+    let (mut p, mut n, mut star, mut retry) = (0, 0, None, 0);
+    while n < name.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
+            p += 1;
+            n += 1;
+        } else if pattern.get(p) == Some(&'*') {
+            star = Some(p);
+            p += 1;
+            retry = n;
+        } else if let Some(index) = star {
+            p = index + 1;
+            retry += 1;
+            n = retry;
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+
+impl Policy {
+    pub(crate) fn excluded(&self, name: &str) -> Result<Option<String>> {
+        let basename = name.rsplit('/').next().unwrap_or(name);
+        let matched = |rule: &&PolicyRule| match &rule.matcher {
+            PolicyMatch::Basename(pattern) => glob_matches(pattern, basename),
+            PolicyMatch::PathPrefix(prefix) => name.starts_with(prefix),
+        };
+        let include = self.include.iter().any(|p| glob_matches(p, basename));
+        let exclude = self.exclude.iter().find(|p| glob_matches(p, basename));
+        if include && exclude.is_some() {
+            return Err(Error::new(format!(
+                "conflicting policy include/exclude for {basename}"
+            )));
+        }
+        if let Some(rule) = self.rules.iter().filter(matched).find(|r| r.hard) {
+            return Ok(Some(rule.id.clone()));
+        }
+        if include {
+            return Ok(None);
+        }
+        if let Some(pattern) = exclude {
+            return Ok(Some(format!("user-exclude:{pattern}")));
+        }
+        Ok(self.rules.iter().find(matched).map(|r| r.id.clone()))
+    }
+
+    pub(crate) fn check_versions(&self, metadata: &crate::model::BinaryMetadata) -> Result<()> {
+        let version = |s: &str| -> Option<Vec<u32>> {
+            let mut parts: Vec<u32> = s
+                .split('.')
+                .map(str::parse)
+                .collect::<std::result::Result<_, _>>()
+                .ok()?;
+            if !(2..=3).contains(&parts.len()) {
+                return None;
+            }
+            parts.resize(3, 0);
+            Some(parts)
+        };
+        let floor = version(&self.glibc_floor).ok_or_else(|| Error::new("invalid glibc floor"))?;
+        let data = linux_policy()?;
+        let reviewed_floor =
+            version(&data.glibc_floor).ok_or_else(|| Error::new("invalid reviewed glibc floor"))?;
+        let target = match metadata.architecture {
+            crate::model::Architecture::X64 => Target::LinuxX64,
+            crate::model::Architecture::Arm64 => Target::LinuxArm64,
+        };
+        let reviewed = &data
+            .targets
+            .get(&target)
+            .ok_or_else(|| Error::new("missing target glibc policy"))?
+            .glibc_versions;
+        for import in &metadata.imports {
+            for requirement in &import.version_requirements {
+                if let Some(required) = requirement.strip_prefix("GLIBC_")
+                    && version(required).is_none_or(|v| {
+                        v > floor
+                            || (v <= reviewed_floor
+                                && !reviewed.iter().any(|known| known == required))
+                    })
+                {
+                    let mut err = Error::new(format!(
+                        "{requirement} exceeds glibc floor {} or is an unsupported GLIBC version for {target}",
+                        self.glibc_floor
+                    ));
+                    err.0.dependency = Some(import.name.clone());
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
 }
