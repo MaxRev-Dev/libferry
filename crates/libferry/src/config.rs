@@ -293,6 +293,19 @@ impl Preset {
     pub fn flat() -> Result<Self> {
         Self::from_toml(include_str!("../data/presets/flat.toml"))
     }
+
+    /// Load shipped preset data, or return None for a custom preset name/path.
+    pub fn builtin(name: &str) -> Result<Option<Self>> {
+        let text = match name {
+            "flat" => return Self::flat().map(Some),
+            "nuget" => include_str!("../data/presets/nuget.toml"),
+            "jni" => include_str!("../data/presets/jni.toml"),
+            "macos-app" => include_str!("../data/presets/macos-app.toml"),
+            "appdir" => include_str!("../data/presets/appdir.toml"),
+            _ => return Ok(None),
+        };
+        Self::from_toml(text).map(Some)
+    }
 }
 
 /// Fully resolved configuration recorded in a saved plan. No ambient loader
@@ -393,9 +406,21 @@ impl Config {
                 validate_relative_path(destination, false)?;
             }
         }
+        let mut extra_destinations = BTreeSet::new();
         for extra in &self.extras {
             require_absolute(&extra.source, "extra source")?;
             validate_relative_path(&extra.destination, false)?;
+            let key = if self.target == Target::WinX64 || cfg!(any(windows, target_os = "macos")) {
+                extra.destination.to_lowercase()
+            } else {
+                extra.destination.clone()
+            };
+            if !extra_destinations.insert(key) {
+                return Err(Error::new(format!(
+                    "conflicting extra destination {}",
+                    extra.destination
+                )));
+            }
         }
         for path in [
             &self.layout.library_dir,
@@ -593,7 +618,17 @@ pub(crate) fn linux_interpreter(target: Target) -> Result<String> {
 
 fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
     let data = linux_policy()?;
-    if ids.iter().any(|id| *id != data.id) {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Overlay {
+        schema_version: SchemaVersion,
+        id: String,
+        soft: Vec<String>,
+    }
+    let overlay: Overlay = toml::from_str(include_str!("../data/policies/appimage-overlay.toml"))
+        .map_err(|e| Error::new(format!("parse AppImage policy: {e}")))?;
+    let _ = overlay.schema_version;
+    if ids.iter().any(|id| *id != data.id && *id != overlay.id) {
         return Err(Error::new(format!("unsupported Linux policy IDs {ids:?}")));
     }
     // Even an empty selection cannot disable glibc exclusion.
@@ -612,6 +647,17 @@ fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
             matcher: PolicyMatch::Basename(name),
             hard,
         })
+        .chain(
+            overlay
+                .soft
+                .into_iter()
+                .filter(|_| ids.contains(&overlay.id))
+                .map(|name| PolicyRule {
+                    id: format!("{}:{name}", overlay.id),
+                    matcher: PolicyMatch::Basename(name),
+                    hard: false,
+                }),
+        )
         .collect())
 }
 

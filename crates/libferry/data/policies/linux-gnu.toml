@@ -16,7 +16,7 @@ hard = [
     "libdl-2.*.so", "librt-2.*.so", "libanl-2.*.so", "libutil-2.*.so",
     "libresolv-2.*.so", "libnsl-2.*.so", "libnss_*-2.*.so",
     "libthread_db-1.*.so", "ld-2.*.so",
-    "libBrokenLocale.so.*", "libc_malloc_debug.so.*",
+    "libcidn.so.*", "libcidn.so", "libcidn-2.*.so", "libBrokenLocale.so.*", "libc_malloc_debug.so.*",
     "libmemusage.so", "libpcprofile.so", "libSegFault.so",
 ]
 soft = ["libatomic.so.1", "libgcc_s.so.1", "libstdc++.so.6"]

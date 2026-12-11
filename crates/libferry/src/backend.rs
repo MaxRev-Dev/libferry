@@ -33,6 +33,24 @@ use std::{collections::BTreeSet, fs};
 /// LIEF-based static inspection and editing for all three formats.
 pub struct LiefBackend;
 
+/// Data mappings are for resources, not a way to bypass native verification.
+/// LIEF identifies native files by their contents, independent of extension.
+pub(crate) fn validate_data(path: &Path) -> Result<()> {
+    if path.to_str().is_none() {
+        return Err(Error::new("LIEF requires a UTF-8 data path"));
+    }
+    if matches!(
+        lief::Binary::parse(path),
+        Some(lief::Binary::ELF(_) | lief::Binary::PE(_) | lief::Binary::MachO(_))
+    ) {
+        return Err(Error::new(format!(
+            "native binary must be a seed or plugin, not a data extra: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 fn binary_error(path: &Path, target: Target, message: impl Into<String>) -> Error {
     let mut error = Error::new(message);
     error.0.binary = Some(path.to_path_buf());

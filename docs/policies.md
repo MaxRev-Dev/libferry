@@ -55,3 +55,22 @@ Use narrower component-boundary prefixes `/usr/lib/` and
 describe system availability without querying the host filesystem.
 [BSD-2-Clause notice](../crates/libferry/data/policies/DELOCATE-LICENSE)
 (SHA-256 `25d6b9a3f3735008222e7d93e0955ce796be2ca4ad288ab081537d2beb1d7a9f`).
+
+## appimage-overlay (schema 1)
+
+Derived from pkg2appimage's
+[excludelist](https://github.com/AppImageCommunity/pkg2appimage/blob/c6b215fdd8b3d4df8de5e78debbe34ebea454259/excludelist)
+at revision `c6b215fdd8b3d4df8de5e78debbe34ebea454259`
+(SHA-256 `50db0f894f34b169c47a5cbc0c17dbab61e9edebca5bc8269a1e6ac1bf4bdad9`).
+The [MIT notice](../crates/libferry/data/policies/APPIMAGE-LICENSE)
+has SHA-256 `d7308d4f07cf98da3b2073c116378a0681e5bf28693ac7e9b538316564c6706a`.
+
+Take active filename entries only, remove duplicates and entries already
+covered by mandatory linux-gnu rules (including the legacy glibc libcidn,
+which is now explicitly hard-excluded). These are soft exclusions, including
+graphics-driver libraries, desktop and audio components, and assumed base
+libraries. They apply by default only to the AppDir preset; user includes can
+override them, and custom configurations can remove the overlay entirely
+by selecting just linux-gnu. No host library presence is inferred or
+checked, and no data is fetched at runtime. Use on intended AppImage
+desktop distributions, not as a generic Linux dependency availability guarantee.

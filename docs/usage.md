@@ -186,3 +186,95 @@ local Windows closure the single absent OpenMP runtime came from the
 `vcomp140.dll` SHA-256 was
 `55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164`).
 The redist binary is not tracked in this repository or distributed with its fixtures.
+
+### Validation of package and application presets (US4)
+
+Use `--preset nuget` (or `jni`, `macos-app`, `appdir`) on both plan and
+standalone check. `--preset` also accepts a path to a custom schema-v1 TOML
+preset. A separate `--config` file overrides defaults and supplies explicit
+resources and plugins. Extra destinations are relative to the **bundle root**,
+not interpolated or relative to the preset's data/plugin directory. Provide
+the same extra mappings to check so it can distinguish resources from native
+members without reading original source files. For example, with an existing
+source SDK, a separate work directory, and a NuGet extra config:
+
+```toml
+schema_version = 1
+[[extras]]
+source = "/absolute/sdk/maxrev.gdal.core.libshared/proj.db"
+kind = "data"
+destination = "runtimes/linux-arm64/native/maxrev.gdal.core.libshared/proj.db"
+```
+
+```sh
+libferry plan --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \
+  --seed "$SDK/libgdal.so.39" --search-root "$SDK" \
+  --rename suffix --suffix=-maxrev --keep 'libgomp.so.*' \
+  --output "$WORK/nuget" --plan-file "$WORK/nuget.json"
+libferry apply --plan-file "$WORK/nuget.json"
+mv "$WORK/nuget" "$WORK/nuget-moved"
+libferry check --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \
+  --output "$WORK/nuget-moved"
+```
+
+For the custom example, save these literal directories in `custom.toml`:
+
+```toml
+schema_version = 1
+[rename]
+mode = "hash"
+[targets.linux-arm64.layout]
+library_dir = "package/lib"
+executable_dir = "package/bin"
+plugin_dir = "package/plugins"
+data_dir = "package/share"
+[targets.linux-arm64.policy]
+ids = ["linux-gnu"]
+```
+
+```sh
+libferry plan --target linux-arm64 --preset "$WORK/custom.toml" \
+  --seed "$FIXTURE/liba.so" --search-root "$FIXTURE" \
+  --output "$WORK/custom" --plan-file "$WORK/custom.json"
+libferry apply --plan-file "$WORK/custom.json"
+mv "$WORK/custom" "$WORK/custom-moved"
+libferry check --target linux-arm64 --preset "$WORK/custom.toml" \
+  --output "$WORK/custom-moved"
+```
+
+Add a `--config` with a `kind = "plugin"` extra to discover an otherwise
+unreferenced native plugin and its dependencies; data extras are copied
+unchanged.
+
+Local validation used the cached GDAL **3.13.3.580** native libraries, seeding
+the GDAL entry and the four C# wrappers, preserving their names and using
+`-maxrev` for other libraries (with libgomp kept on Linux). Each output was
+moved before a standalone check and native load:
+
+| Preset / target | Staged native / data files | Result after relocation |
+|---|---:|---|
+| NuGet linux-arm64 | 73 / 1 (67 suffixed) | Check passed; Docker `GDALVersionInfo("RELEASE_NAME")` returned 3.13.3 |
+| NuGet osx-arm64 | 75 / 1 (70 suffixed; 75 signed) | Check passed; native `GDALVersionInfo("RELEASE_NAME")` returned 3.13.3 |
+| macos-app osx-arm64 | 4 / 1 | `Contents/MacOS/fixture` ran; Frameworks closure, Info.plist bytes and individual signatures verified |
+| appdir linux-arm64 | 4 / 1 | `usr/bin/fixture` and explicit AppRun ran in Docker; AppRun bytes unchanged |
+| JNI osx-arm64 | 3 / 0 | Extracted `natives/osx-arm64/liba.dylib` loaded and `fixture_a()` returned 42; internal dylibs content-hash renamed |
+| Custom linux-arm64 | 3 / 1 | Plugin in `package/plugins`, dependency in `package/lib`, exact data in `package/share`; Docker `fixture_a()` returned 42 |
+
+Both NuGet outputs retained the actual nested
+`runtimes/RID/native/maxrev.gdal.core.libshared/proj.db` bytes;
+`cmp` succeeded and both SHA-256 digests were
+`757fb871cfd6192c3e246967e179873f8372f89fcd6cacc2878c895e86d1a194`.
+The `.app` smoke executed directly from the moved bundle; native codesign
+verified the four individual Mach-O files outside the app resource-seal
+context. App-wide resource sealing is explicitly out of scope for v1
+(the native executable verifier inside a .app with Info.plist expects that
+seal); libferry signs and verifies each Mach-O, not the enclosing app.
+No nupkg, jar or AppImage archive is produced by libferry.
+
+Final local Phase 6 gates: fmt and clippy (warnings denied) passed and all
+62 workspace test cases reported success on macOS arm64 and Linux arm64
+Docker (conditional cache/platform skips still apply). The Docker run
+used `cargo test --workspace --locked -j1` to avoid the memory limit during
+parallel LIEF linking; the actual cached Linux GDAL load was tested
+separately as above. Native Windows and the hosted five-job CI matrix
+remain pre-release gates.

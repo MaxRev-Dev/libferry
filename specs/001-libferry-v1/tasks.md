@@ -98,11 +98,11 @@ hosts; Windows loads are a required native gate.
 **Independent Test**: Stage four built-in and custom presets with selected
 target libraries/plugins and data, move output and check layout/closure.
 
-- [ ] T035 [US4] Add failing crates/libferry/tests/presets.rs for built-ins/custom, literal target paths, rename defaults, user overrides, extra plugin recursion and correct data bytes, moved output and unsupported layouts (FR-015/016).
-- [ ] T036 [P] [US4] Add crates/libferry/data/presets/{nuget,jni,macos-app,appdir}.toml with literal directories keyed by RID; no template engine (FR-015).
-- [ ] T037 [P] [US4] Add AppImage soft-exclusion overlay to crates/libferry/data/policies/appimage-overlay.toml and document provenance in docs/policies.md (FR-004/015).
-- [ ] T038 [US4] Complete custom preset/config and explicit extra mappings in crates/libferry/src/{config,plan,resolve,apply,check}.rs: literal layout, relative references per native dir, flat PE, plugin seeds, data copy and conflicts; wire --preset/--config in crates/libferry-cli/src/main.rs (FR-013/015/016).
-- [ ] T039 [US4] Run crates/libferry/tests/presets.rs plus CLI smoke tests, move/check all four built-ins and custom example; verify native trusted fixture loads and exact data bytes (SC-005).
+- [x] T035 [US4] Add failing crates/libferry/tests/presets.rs for built-ins/custom, literal target paths, rename defaults, user overrides, extra plugin recursion and correct data bytes, moved output and unsupported layouts (FR-015/016).
+- [x] T036 [P] [US4] Add crates/libferry/data/presets/{nuget,jni,macos-app,appdir}.toml with literal directories keyed by RID; no template engine (FR-015).
+- [x] T037 [P] [US4] Add AppImage soft-exclusion overlay to crates/libferry/data/policies/appimage-overlay.toml and document provenance in docs/policies.md (FR-004/015).
+- [x] T038 [US4] Complete custom preset/config and explicit extra mappings in crates/libferry/src/{config,plan,resolve,apply,check}.rs: literal layout, relative references per native dir, flat PE, plugin seeds, data copy and conflicts; wire --preset/--config in crates/libferry-cli/src/main.rs (FR-013/015/016).
+- [x] T039 [US4] Run crates/libferry/tests/presets.rs plus CLI smoke tests, move/check all four built-ins and custom example; verify native trusted fixture loads and exact data bytes (SC-005).
 
 **Checkpoint**: Data presets and custom config cover both audiences, no
 archive machinery.

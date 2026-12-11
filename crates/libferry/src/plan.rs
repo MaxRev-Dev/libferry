@@ -1,4 +1,4 @@
-//! Read-only deterministic flat native planning.
+//! Read-only deterministic native bundle planning.
 
 use crate::{
     Config, EditingBackend, Plan,
@@ -20,23 +20,6 @@ use std::{
 
 pub(crate) fn io_error(action: &str, path: &Path, error: std::io::Error) -> Error {
     Error::new(format!("{action} {}: {error}", path.display()))
-}
-
-pub(crate) fn require_flat(config: &Config) -> Result<()> {
-    config.validate()?;
-    if [
-        &config.layout.library_dir,
-        &config.layout.executable_dir,
-        &config.layout.plugin_dir,
-        &config.layout.data_dir,
-    ]
-    .iter()
-    .any(|dir| *dir != ".")
-        || !config.extras.is_empty()
-    {
-        return Err(Error::new("only flat native bundles are supported yet"));
-    }
-    Ok(())
 }
 
 pub(crate) fn basename(path: &Path) -> Result<String> {
@@ -86,20 +69,80 @@ fn suffixed_name(format: BinaryFormat, name: &str, suffix: &str) -> String {
     format!("{}{suffix}{}", &name[..index], &name[index..])
 }
 
-pub(crate) fn reference_name(config: &Config, destination: &str) -> String {
-    if config.target.format() != BinaryFormat::MachO {
-        return destination.to_owned();
-    }
-    let prefix = if config.layout.macho_identity_style == crate::config::MachoIdentityStyle::Rpath {
-        "@rpath"
-    } else {
-        "@loader_path"
-    };
-    format!("{prefix}/{destination}")
+/// Slash-separated bundle directories, independent of the planning host.
+pub(crate) fn parent_dir(destination: &str) -> &str {
+    destination.rsplit_once('/').map_or(".", |(dir, _)| dir)
 }
 
-pub(crate) fn name_matches(config: &Config, destination: &str, reference: &str) -> bool {
-    let expected = reference_name(config, destination);
+pub(crate) fn leaf(destination: &str) -> &str {
+    destination.rsplit('/').next().unwrap_or(destination)
+}
+
+pub(crate) fn in_dir(dir: &str, name: &str) -> String {
+    if dir == "." {
+        name.to_owned()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+fn role_dir(config: &Config, role: FileRole) -> &str {
+    match role {
+        FileRole::Library => &config.layout.library_dir,
+        FileRole::Executable => &config.layout.executable_dir,
+        FileRole::Plugin => &config.layout.plugin_dir,
+        FileRole::Data => &config.layout.data_dir,
+    }
+}
+
+/// Relative path from an importer's directory to another bundle directory.
+fn relative_dir(from: &str, to: &str) -> String {
+    let parts = |dir: &str| {
+        dir.split('/')
+            .filter(|p| *p != ".")
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let from = parts(from);
+    let to = parts(to);
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    std::iter::repeat_n("..", from.len() - common)
+        .chain(to[common..].iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn lookup_path(token: &str, importer: &str, destination: &str) -> String {
+    let relative = relative_dir(parent_dir(importer), parent_dir(destination));
+    if relative.is_empty() {
+        token.to_owned()
+    } else {
+        format!("{token}/{relative}")
+    }
+}
+
+pub(crate) fn reference_name(config: &Config, importer: &str, destination: &str) -> String {
+    let name = leaf(destination);
+    if config.target.format() != BinaryFormat::MachO {
+        return name.to_owned();
+    }
+    if config.layout.macho_identity_style == crate::config::MachoIdentityStyle::Rpath {
+        format!("@rpath/{name}")
+    } else {
+        format!(
+            "{}/{name}",
+            lookup_path("@loader_path", importer, destination)
+        )
+    }
+}
+
+pub(crate) fn name_matches(
+    config: &Config,
+    importer: &str,
+    destination: &str,
+    reference: &str,
+) -> bool {
+    let expected = reference_name(config, importer, destination);
     if config.target.format() == BinaryFormat::Pe {
         expected.eq_ignore_ascii_case(reference)
     } else {
@@ -191,8 +234,13 @@ pub(crate) fn protect_sources(
 
 /// Produce a deterministic saved plan without writing to the input or output.
 pub fn plan(config: &Config) -> Result<Plan> {
-    require_flat(config)?;
-    if config.seeds.is_empty() {
+    config.validate()?;
+    if config.seeds.is_empty()
+        && !config
+            .extras
+            .iter()
+            .any(|extra| extra.kind == crate::config::ExtraKind::Plugin)
+    {
         return Err(Error::new("at least one seed is required"));
     }
     let mut config = config.clone();
@@ -200,39 +248,63 @@ pub fn plan(config: &Config) -> Result<Plan> {
     protect_sources(
         &config,
         &config.output,
-        config.seeds.iter().map(|s| s.path.clone()),
+        config
+            .seeds
+            .iter()
+            .map(|s| s.path.clone())
+            .chain(config.extras.iter().map(|e| e.source.clone())),
         true,
     )?;
     let nodes = resolve::discover(&config)?;
     protect_sources(&config, &config.output, nodes.keys().cloned(), true)?;
     let mut public_names = BTreeMap::new();
-    for seed in &config.seeds {
+    for seed in config.seeds.iter().cloned().chain(
+        config
+            .extras
+            .iter()
+            .filter(|extra| extra.kind == crate::config::ExtraKind::Plugin)
+            .map(|extra| crate::config::Seed {
+                path: extra.source.clone(),
+                role: Some(FileRole::Plugin),
+                destination: Some(extra.destination.clone()),
+            }),
+    ) {
         let source = resolve::canonical_file(&seed.path)?;
         let metadata = &nodes[&source].metadata;
         let role = seed.role.unwrap_or(metadata.role);
-        if role != metadata.role || role == FileRole::Plugin {
+        if role != metadata.role
+            && !(role == FileRole::Plugin && metadata.role == FileRole::Library)
+        {
             return Err(Error::new(format!(
                 "seed role does not match native binary {}",
                 seed.path.display()
             )));
         }
-        let name = seed
-            .destination
-            .clone()
-            .map_or_else(|| basename(&seed.path), Ok)?;
-        flat_name(&name)?;
-        if let Some(previous) = public_names.insert(source, name.clone())
-            && previous != name
+        let destination = seed.destination.clone().map_or_else(
+            || basename(&seed.path).map(|name| in_dir(role_dir(&config, role), &name)),
+            Ok,
+        )?;
+        validate_relative_path(&destination, false)?;
+        if config.target.format() == BinaryFormat::Pe
+            && parent_dir(&destination) != config.layout.library_dir
+        {
+            return Err(Error::new(
+                "PE native destinations must share one flat loading directory",
+            ));
+        }
+        if let Some(previous) = public_names.insert(source, (destination.clone(), role))
+            && previous != (destination.clone(), role)
         {
             return Err(Error::new(format!(
-                "conflicting public seed names: {previous} and {name}"
+                "conflicting public seed destinations: {} and {destination}",
+                previous.0
             )));
         }
     }
     let mut names = BTreeMap::new();
     for (source, node) in &nodes {
-        let mut name = if let Some(name) = public_names.get(source) {
-            name.clone()
+        let mut name = if let Some((destination, _)) = public_names.get(source) {
+            leaf(destination).to_owned()
         } else if node.metadata.format != BinaryFormat::Pe
             && let Some(identity) = &node.metadata.self_identity
         {
@@ -273,15 +345,28 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 }
             }
         }
-        names.insert(source.clone(), (name, digest));
+        let (destination, role) = public_names.get(source).cloned().unwrap_or_else(|| {
+            (
+                in_dir(role_dir(&config, node.metadata.role), &name),
+                node.metadata.role,
+            )
+        });
+        if config.target.format() == BinaryFormat::Pe
+            && parent_dir(&destination) != config.layout.library_dir
+        {
+            return Err(Error::new(
+                "PE native destinations must share one flat loading directory",
+            ));
+        }
+        names.insert(source.clone(), (destination, digest, role));
     }
     let mut files = Vec::new();
     let mut warnings = Vec::new();
     for (source, node) in &nodes {
-        let (destination, digest) = &names[source];
+        let (destination, digest, role) = &names[source];
         let mut edits = Edits::default();
         let metadata = &node.metadata;
-        let identity = reference_name(&config, destination);
+        let identity = reference_name(&config, destination, destination);
         if metadata.role == FileRole::Library
             && (metadata.format == BinaryFormat::Elf || metadata.self_identity.is_some())
             && metadata.self_identity.as_ref() != Some(&identity)
@@ -289,25 +374,39 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 && metadata
                     .self_identity
                     .as_ref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(destination)))
+                    .is_some_and(|s| s.eq_ignore_ascii_case(leaf(destination))))
         {
             edits.self_identity = Some(identity);
         }
-        match metadata.format {
-            BinaryFormat::Elf
-                if !metadata.rpath.is_empty()
-                    || metadata.runpath.as_deref() != Some(&["$ORIGIN".to_owned()]) =>
+        if metadata.format != BinaryFormat::Pe {
+            let token = if metadata.format == BinaryFormat::Elf {
+                "$ORIGIN"
+            } else {
+                "@loader_path"
+            };
+            let mut paths = Vec::new();
+            if metadata.format == BinaryFormat::Elf
+                || config.layout.macho_identity_style == crate::config::MachoIdentityStyle::Rpath
             {
-                edits.lookup_paths = Some(vec!["$ORIGIN".into()]);
+                for (_, edge) in &node.edges {
+                    let path = match edge {
+                        Edge::Bundled(source) => lookup_path(token, destination, &names[source].0),
+                        Edge::MissingWeak(_) => token.to_owned(),
+                        Edge::System(_) => continue,
+                    };
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+                if paths.is_empty() {
+                    paths.push(token.to_owned());
+                }
             }
-            BinaryFormat::MachO => {
-                let paths = if config.layout.macho_identity_style
-                    == crate::config::MachoIdentityStyle::Rpath
-                {
-                    vec!["@loader_path".into()]
-                } else {
-                    Vec::new()
-                };
+            if metadata.format == BinaryFormat::Elf {
+                if !metadata.rpath.is_empty() || metadata.runpath.as_ref() != Some(&paths) {
+                    edits.lookup_paths = Some(paths);
+                }
+            } else {
                 if metadata.rpath != paths {
                     edits.lookup_paths = Some(paths);
                 }
@@ -315,7 +414,6 @@ pub fn plan(config: &Config) -> Result<Plan> {
                     edits.select_slice = Some(metadata.architecture);
                 }
             }
-            _ => {}
         }
         let mut imports = Vec::new();
         for (import, edge) in &node.edges {
@@ -324,7 +422,10 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 Edge::MissingWeak(reason) => {
                     let name = import.name.rsplit('/').next().unwrap_or(&import.name);
                     flat_name(name)?;
-                    if names.values().any(|(destination, _)| destination == name) {
+                    if names
+                        .values()
+                        .any(|(destination, _, _)| leaf(destination) == name)
+                    {
                         return Err(resolve::contextual(
                             Error::new(
                                 "unresolved weak dependency would collide with a bundled filename",
@@ -334,7 +435,11 @@ pub fn plan(config: &Config) -> Result<Plan> {
                             Some(&import.name),
                         ));
                     }
-                    let new_name = reference_name(&config, name);
+                    let new_name = reference_name(
+                        &config,
+                        destination,
+                        &in_dir(parent_dir(destination), name),
+                    );
                     if import.name != new_name {
                         let edit = ImportRename {
                             old_name: import.name.clone(),
@@ -359,8 +464,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
                     }
                 }
                 Edge::Bundled(source) => {
-                    let destination = &names[source].0;
-                    let new_name = &reference_name(&config, destination);
+                    let dependency_destination = &names[source].0;
+                    let new_name = &reference_name(&config, destination, dependency_destination);
                     if &import.name != new_name
                         && !(metadata.format == BinaryFormat::Pe
                             && import.name.eq_ignore_ascii_case(new_name))
@@ -384,7 +489,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
                         }
                     }
                     DependencyResolution::Bundled {
-                        destination: destination.clone(),
+                        destination: dependency_destination.clone(),
                     }
                 }
             };
@@ -425,11 +530,27 @@ pub fn plan(config: &Config) -> Result<Plan> {
             sha256: digest.clone(),
             destination: destination.clone(),
             kind: FileKind::Native,
-            role: metadata.role,
+            role: *role,
             imports,
             edits,
             sign,
         });
+    }
+    for extra in &config.extras {
+        if extra.kind == crate::config::ExtraKind::Data {
+            let source = resolve::canonical_file(&extra.source)?;
+            crate::backend::validate_data(&source)?;
+            files.push(PlannedFile {
+                sha256: sha256(&source)?,
+                source,
+                destination: extra.destination.clone(),
+                kind: FileKind::Data,
+                role: FileRole::Data,
+                imports: Vec::new(),
+                edits: Edits::default(),
+                sign: false,
+            });
+        }
     }
     Plan::new(config, files, warnings)
 }

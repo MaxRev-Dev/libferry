@@ -1,11 +1,11 @@
-//! Transactional application of a saved flat native plan.
+//! Transactional application of a saved native bundle plan.
 
 use crate::{
     EditingBackend, Plan,
     backend::LiefBackend,
     check,
-    model::{DependencyResolution, Error, FileKind, Result},
-    plan::{absent_path, flat_name, io_error, protect_sources, require_flat, sha256},
+    model::{DependencyResolution, Error, FileKind, FileRole, Result},
+    plan::{absent_path, in_dir, io_error, leaf, parent_dir, protect_sources, sha256},
     resolve,
 };
 use std::fs;
@@ -13,7 +13,6 @@ use std::fs;
 /// Apply recorded decisions only, stage and verify before publishing the bundle.
 pub fn apply(plan: &Plan) -> Result<()> {
     plan.validate()?;
-    require_flat(&plan.config)?;
     if plan.files.is_empty() {
         return Err(Error::new("cannot apply an empty plan"));
     }
@@ -32,11 +31,25 @@ pub fn apply(plan: &Plan) -> Result<()> {
         .tempdir_in(parent)
         .map_err(|e| io_error("create staging directory", parent, e))?;
     for file in &plan.files {
-        flat_name(&file.destination)?;
-        if file.kind != FileKind::Native {
-            return Err(Error::new("only native files are supported yet"));
+        let extra = plan
+            .config
+            .extras
+            .iter()
+            .find(|extra| extra.destination == file.destination);
+        if (file.kind == FileKind::Data)
+            != extra.is_some_and(|e| e.kind == crate::config::ExtraKind::Data)
+            || (extra.is_some_and(|e| e.kind == crate::config::ExtraKind::Plugin)
+                && file.role != FileRole::Plugin)
+        {
+            return Err(Error::new(format!(
+                "planned file kind differs from configured extra {}",
+                file.destination
+            )));
         }
         let staged = staging.path().join(&file.destination);
+        let directory = staging.path().join(parent_dir(&file.destination));
+        fs::create_dir_all(&directory)
+            .map_err(|e| io_error("create staged directory", &directory, e))?;
         let source = resolve::canonical_file(&file.source)?;
         if source != file.source || sha256(&source)? != file.sha256 {
             return Err(Error::new(format!(
@@ -58,8 +71,13 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 source.display()
             )));
         }
+        if file.kind == FileKind::Data {
+            continue;
+        }
         let original = resolve::inspect(&plan.config, &staged)?;
-        if original.role != file.role {
+        if original.role != file.role
+            && !(file.role == FileRole::Plugin && original.role == FileRole::Library)
+        {
             return Err(Error::new(format!(
                 "planned role differs from source {}",
                 source.display()
@@ -75,8 +93,29 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 source.display()
             )));
         }
-        // Check that the planned metadata changes agree with the recorded
-        // resolution decisions (without re-resolving any input dependency).
+        // Check the exact planned destination in loader order, including
+        // data files that could otherwise shadow a dependency. This uses
+        // only saved decisions, not the input search roots.
+        let mut expected_metadata = original.clone();
+        if let Some(paths) = &file.edits.lookup_paths {
+            match original.format {
+                crate::model::BinaryFormat::Elf => {
+                    expected_metadata.rpath.clear();
+                    expected_metadata.runpath = Some(paths.clone());
+                }
+                crate::model::BinaryFormat::MachO => expected_metadata.rpath = paths.clone(),
+                crate::model::BinaryFormat::Pe => {}
+            }
+        }
+        let find_member = |candidate: &str| {
+            plan.files.iter().find(|member| {
+                if plan.target == crate::Target::WinX64 {
+                    member.destination.eq_ignore_ascii_case(candidate)
+                } else {
+                    member.destination == candidate
+                }
+            })
+        };
         for import in &file.imports {
             let final_name = file
                 .edits
@@ -86,12 +125,32 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 .map_or(import.name.as_str(), |e| e.new_name.as_str());
             match &import.resolution {
                 DependencyResolution::Bundled { destination }
-                    if crate::plan::name_matches(&plan.config, destination, final_name)
-                        && plan
-                            .config
-                            .policy
-                            .excluded(plan.target, final_name)?
-                            .is_none() => {}
+                    if crate::plan::name_matches(
+                        &plan.config,
+                        &file.destination,
+                        destination,
+                        final_name,
+                    ) && plan
+                        .config
+                        .policy
+                        .excluded(plan.target, final_name)?
+                        .is_none() =>
+                {
+                    let selected = crate::check::candidates(
+                        &file.destination,
+                        &expected_metadata,
+                        final_name,
+                    )?
+                    .iter()
+                    .find_map(|candidate| find_member(candidate));
+                    if !selected.is_some_and(|member| {
+                        member.kind == FileKind::Native && member.destination == *destination
+                    }) {
+                        return Err(Error::new(format!(
+                            "planned lookup does not resolve {final_name} to {destination}"
+                        )));
+                    }
+                }
                 DependencyResolution::System { rule }
                     if final_name == import.name
                         && plan
@@ -105,12 +164,20 @@ pub fn apply(plan: &Plan) -> Result<()> {
                         && plan.target.format() == crate::model::BinaryFormat::MachO
                         && crate::plan::name_matches(
                             &plan.config,
-                            import.name.rsplit('/').next().unwrap_or(&import.name),
+                            &file.destination,
+                            &in_dir(parent_dir(&file.destination), leaf(&import.name)),
                             final_name,
-                        )
-                        && !plan.files.iter().any(|f| {
-                            crate::plan::name_matches(&plan.config, &f.destination, final_name)
-                        }) => {}
+                        ) =>
+                {
+                    if crate::check::candidates(&file.destination, &expected_metadata, final_name)?
+                        .iter()
+                        .any(|candidate| find_member(candidate).is_some())
+                    {
+                        return Err(Error::new(format!(
+                            "planned missing weak dependency {final_name} is present in the bundle"
+                        )));
+                    }
+                }
                 _ => {
                     return Err(Error::new(format!(
                         "inconsistent planned resolution of {} for {}",

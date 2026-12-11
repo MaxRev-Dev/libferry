@@ -30,3 +30,8 @@ and delocate (BSD-2-Clause), respectively. Their notices are included in
 `crates/libferry/data/policies/DELVEWHEEL-LICENSE` and
 `crates/libferry/data/policies/DELOCATE-LICENSE`; see `docs/policies.md`
 for provenance.
+
+The AppImage overlay is derived from pkg2appimage's MIT-licensed
+excludelist. Retain
+[its MIT notice](crates/libferry/data/policies/APPIMAGE-LICENSE) and the
+revision, hash and rationale in [policy provenance](docs/policies.md).

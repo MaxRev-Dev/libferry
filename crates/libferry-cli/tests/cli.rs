@@ -187,3 +187,89 @@ fn cli_rename_flags_override_config_and_apply_saved_decisions() {
         success(&["check", "--target", "linux-arm64", "--output", s(&bundle)]);
     }
 }
+
+#[test]
+fn cli_accepts_builtin_and_custom_preset_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let custom = root.join("custom.toml");
+    fs::write(
+        &custom,
+        r#"
+schema_version = 1
+[targets.linux-arm64.layout]
+library_dir = "custom/lib"
+executable_dir = "custom/bin"
+plugin_dir = "custom/plugins"
+data_dir = "custom/data"
+[targets.linux-arm64.policy]
+ids = ["linux-gnu"]
+"#,
+    )
+    .unwrap();
+    let file = root.join("config.toml");
+    fs::create_dir(root.join("input")).unwrap();
+    fs::write(root.join("input/resource.db"), b"resource bytes").unwrap();
+    // CLI target takes precedence over config for preset selection.
+    fs::write(
+        &file,
+        r#"
+schema_version = 1
+target = "linux-x64"
+[[extras]]
+source = "input/resource.db"
+kind = "data"
+destination = "resources/resource.db"
+"#,
+    )
+    .unwrap();
+    for (preset, dir) in [
+        ("nuget", "runtimes/linux-arm64/native"),
+        (s(&custom), "custom/lib"),
+    ] {
+        let bundle = root.join("bundle");
+        let moved = root.join("moved");
+        let plan = root.join("plan.json");
+        success(&[
+            "plan",
+            "--preset",
+            preset,
+            "--target",
+            "linux-arm64",
+            "--config",
+            s(&file),
+            "--seed",
+            s(&fixture.join("liba.so")),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&plan),
+        ]);
+        success(&["apply", "--plan-file", s(&plan)]);
+        fs::rename(&bundle, &moved).unwrap();
+        assert!(moved.join(dir).join("liba.so").is_file());
+        assert_eq!(
+            fs::read(moved.join("resources/resource.db")).unwrap(),
+            b"resource bytes"
+        );
+        success(&[
+            "check",
+            "--preset",
+            preset,
+            "--target",
+            "linux-arm64",
+            "--config",
+            s(&file),
+            "--output",
+            s(&moved),
+        ]);
+        fs::remove_dir_all(&moved).unwrap();
+        fs::remove_file(&plan).unwrap();
+    }
+}

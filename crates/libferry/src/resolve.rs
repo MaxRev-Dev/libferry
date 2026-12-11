@@ -84,9 +84,17 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
     let mut queue: VecDeque<_> = config
         .seeds
         .iter()
-        .map(|seed| {
+        .map(|seed| seed.path.clone())
+        .chain(
+            config
+                .extras
+                .iter()
+                .filter(|extra| extra.kind == crate::config::ExtraKind::Plugin)
+                .map(|extra| extra.source.clone()),
+        )
+        .map(|path| {
             (
-                seed.path.clone(),
+                path,
                 Vec::<PathBuf>::new(),
                 config.executable_context.clone(),
             )

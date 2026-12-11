@@ -47,7 +47,7 @@ enum Commands {
         #[arg(long)]
         plan_file: PathBuf,
     },
-    /// Check an existing flat bundle independently.
+    /// Check an existing bundle independently.
     Check {
         #[command(flatten)]
         settings: Settings,
@@ -79,7 +79,10 @@ struct Settings {
     target: Option<Target>,
     #[arg(long)]
     output: Option<PathBuf>,
-    /// Optional strict v1 TOML configuration for the flat layout and policy.
+    /// Built-in preset name (flat, nuget, jni, macos-app, appdir) or custom TOML path.
+    #[arg(long, default_value = "flat")]
+    preset: String,
+    /// Optional strict v1 TOML configuration overriding preset values.
     #[arg(long)]
     config: Option<PathBuf>,
 }
@@ -106,8 +109,17 @@ fn configuration(
             )
         })
         .transpose()?;
+    let preset = match Preset::builtin(&settings.preset)? {
+        Some(preset) => preset,
+        None => {
+            let path = cwd.join(&settings.preset);
+            let text = fs::read_to_string(&path)
+                .map_err(|e| Error::new(format!("read preset {}: {e}", path.display())))?;
+            Preset::from_toml(&text)?
+        }
+    };
     Config::merge(
-        &Preset::flat()?,
+        &preset,
         file,
         ConfigPatch {
             target: settings.target,
@@ -170,9 +182,14 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 allow_pe_signature_loss,
             )
             .map_err(config_error)?;
-            if config.seeds.is_empty() {
+            if config.seeds.is_empty()
+                && !config
+                    .extras
+                    .iter()
+                    .any(|extra| extra.kind == libferry::config::ExtraKind::Plugin)
+            {
                 return Err(config_error(Error::new(
-                    "at least one --seed or configured seed is required",
+                    "at least one --seed, configured seed or native plugin extra is required",
                 )));
             }
             let plan = plan(&config).map_err(operation)?;
@@ -184,7 +201,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 finding(warning);
             }
             println!(
-                "Planned {} native files for {} in {}",
+                "Planned {} files for {} in {}",
                 plan.files.len(),
                 plan.target,
                 path.display()
@@ -195,7 +212,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             let plan = read_plan(&plan_file).map_err(operation)?;
             apply(&plan).map_err(operation)?;
             println!(
-                "Staged and verified {} native files in {}",
+                "Staged and verified {} files in {}",
                 plan.files.len(),
                 plan.output_root.display()
             );
