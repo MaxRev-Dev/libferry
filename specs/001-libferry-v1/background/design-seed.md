@@ -1,6 +1,6 @@
 # libferry design seed
 
-Input for the Spec Kit steps (`speckit-constitution`, `speckit-specify`, `speckit-plan`). Decisions here were made with the maintainer on 2026-12-11; research backing them is in `specs/001-libferry-v1/background/research/`.
+Input for the Spec Kit steps (`speckit-constitution`, `speckit-specify`, `speckit-plan`). Design decisions recorded on 2026-12-11; supporting research is in `specs/001-libferry-v1/background/research/`.
 
 ## Problem
 

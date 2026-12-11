@@ -1,11 +1,10 @@
 # LIEF spike: can LIEF replace patchelf / install_name_tool / PeImportRenamer?
 
-LIEF: **1.0.0-d05b3499b** (pip, Python 3.12 venv at `lief-spike/venv`, run with `-I`). Host: arm64 macOS.
-Inputs: runtimes 3.13.3.580 (win-x64, linux-x64, osx-arm64) copied to `work/{win,linux,mac}`.
-Scripts: `scripts/t1_elf.py`, `scripts/t2_macho.py`, `scripts/load.py`, `scripts/t3_pe.py`, `scripts/t3b_pe_signed.py` (all under `lief-spike/`).
+LIEF: **1.0.0-d05b3499b** (pip, Python 3.12 virtual environment, isolated mode). Host: arm64 macOS.
+Inputs: runtimes 3.13.3.580 (win-x64, linux-x64, osx-arm64) copied to isolated test directories.
 
-Note: the shipped binaries in these packages carry upstream names (no `*-maxrev` names present), so I renamed real deps instead: ELF `libgeos_c.so.1`, Mach-O `libjson-c.5.5.0.dylib`, PE `geos_c.dll`.
-No `lief-patchelf` CLI: wheel RECORD has 0 patchelf entries and `venv/bin` has no lief script. Only `llvm-objdump` (Xcode toolchain) was available; no `llvm-readelf`/`llvm-readobj`.
+Note: the shipped binaries in these packages carry upstream names (no `*-maxrev` names present), so the spike renamed real dependencies: ELF `libgeos_c.so.1`, Mach-O `libjson-c.5.5.0.dylib`, PE `geos_c.dll`.
+No `lief-patchelf` CLI: wheel RECORD has 0 patchelf entries and the virtual environment has no lief script. Only `llvm-objdump` (Xcode toolchain) was available; no `llvm-readelf`/`llvm-readobj`.
 
 ## Results
 
@@ -25,8 +24,8 @@ No `lief-patchelf` CLI: wheel RECORD has 0 patchelf entries and `venv/bin` has n
 ## Verdict per format
 
 - **ELF: works with caveat.** NEEDED/SONAME/RUNPATH all editable, long names OK, no section/segment added, file size unchanged. Caveats: RUNPATH setter takes a str; the file is heavily re-emitted (~10% bytes differ) so a real run-time load on Linux (container) should be done before adopting; no lief-patchelf CLI exists in the wheel.
-- **Mach-O: works.** The only format load-tested: edited chain (short and long names) loads and answers GDALVersionInfo. Caveat: signature must be removed and files re-signed ad hoc (as today); the write shrinks files by the dropped signature.
-- **PE: works with caveat.** Renaming works but LIEF rebuilds the import table into a new `.idata` section (+109 KB) every time, unlike PeImportRenamer's minimal in-place patch. Not load-tested; also it does not preserve Authenticode (drops it, leaves stale cert dir and checksum) and I did not check bound imports or the export-name rename (not tested: delay imports, export directory name).
+- **Mach-O: works.** The only format load-tested: edited chain (short and long names) loads and answers GDALVersionInfo. Caveat: signature must be removed and files re-signed ad hoc for these inputs; the write shrinks files by the dropped signature.
+- **PE: works with caveat.** Renaming works but LIEF rebuilds the import table into a new `.idata` section (+109 KB) every time, unlike PeImportRenamer's minimal in-place patch. Not load-tested; also it does not preserve Authenticode (drops it, leaves stale cert dir and checksum) and bound imports, delay imports and export directory name edits were not tested.
 
 ## Biggest caveat
-PE path: LIEF always rebuilds the import table (new `.idata`, moved import directory, resource dir size changed) and cannot be load-tested here, so replacing PeImportRenamer carries real risk unverified on Windows.
+PE path: LIEF always rebuilds the import table (new `.idata`, moved import directory, resource dir size changed) and was not load-tested on the macOS host, so replacing PeImportRenamer carries real risk unverified on Windows.
