@@ -6,7 +6,7 @@
 
 **Status**: Approved (maintainer-approved v1 scope, simplified before implementation)
 
-**Input**: [Maintainer design seed](../../docs/design-seed.md) and [research](../../docs/research/).
+**Input**: [Maintainer design seed](background/design-seed.md) and [research](background/research/).
 
 Both binding packagers (NuGet, JNI, npm, Go, Rust) and application bundlers
 need a relocatable native library/executable closure without maintaining separate

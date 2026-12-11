@@ -3,7 +3,7 @@
 **Branch**: 001-libferry-v1 | **Date**: 2026-12-11 | **Spec**: [spec.md](spec.md)
 
 **Input**: [Approved specification](spec.md), [constitution v2.0.0](../../.specify/memory/constitution.md),
-[design seed](../../docs/design-seed.md), and [research](research.md).
+[design seed](background/design-seed.md), and [research](research.md).
 The approved YAGNI amendments below supersede earlier seed suggestions.
 
 ## Summary

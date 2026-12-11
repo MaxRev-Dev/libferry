@@ -1,23 +1,23 @@
 # libferry design seed
 
-Input for the Spec Kit steps (`speckit-constitution`, `speckit-specify`, `speckit-plan`). Decisions here were made with the maintainer on 2026-12-11; research backing them is in `docs/research/`.
+Input for the Spec Kit steps (`speckit-constitution`, `speckit-specify`, `speckit-plan`). Decisions here were made with the maintainer on 2026-12-11; research backing them is in `specs/001-libferry-v1/background/research/`.
 
 ## Problem
 
-Projects that ship prebuilt native libraries must collect each library's transitive shared-library dependencies, drop system libraries, copy the rest next to it, and rewrite how the libraries find each other so the folder works anywhere. Python has auditwheel (ELF), delocate (Mach-O) and delvewheel (PE), but they only accept wheels. Every other ecosystem (NuGet, Maven/JNI, npm prebuilds, C/C++ app bundles) re-implements this per platform with ldd/otool/dumpbin scripts. No maintained tool does discover + copy + relink for PE, ELF and Mach-O on a plain folder (`docs/research/existing-tools-survey.md`).
+Projects that ship prebuilt native libraries must collect each library's transitive shared-library dependencies, drop system libraries, copy the rest next to it, and rewrite how the libraries find each other so the folder works anywhere. Python has auditwheel (ELF), delocate (Mach-O) and delvewheel (PE), but they only accept wheels. Every other ecosystem (NuGet, Maven/JNI, npm prebuilds, C/C++ app bundles) re-implements this per platform with ldd/otool/dumpbin scripts. No maintained tool does discover + copy + relink for PE, ELF and Mach-O on a plain folder (`specs/001-libferry-v1/background/research/existing-tools-survey.md`).
 
 ## Audience (both equally)
 
 1. Binding packagers: projects shipping native libs inside another ecosystem's package (NuGet `runtimes/<rid>/native`, JNI jars, npm prebuilds, Go cgo, Rust crates).
 2. App bundlers: C/C++ applications shipping a relocatable folder, macOS `.app`, or Linux AppDir/AppImage.
 
-First real consumer: gdal.netcore (GDAL + PROJ + GEOS + ~40 transitive libs, 5 RIDs). Its current pipeline is documented in `docs/research/gdal-netcore-current-pipeline.md` and is the acceptance baseline.
+First real consumer: gdal.netcore (GDAL + PROJ + GEOS + ~40 transitive libs, 5 RIDs). Its current pipeline is documented in `specs/001-libferry-v1/background/research/gdal-netcore-current-pipeline.md` and is the acceptance baseline.
 
 ## Decisions
 
 - Name: libferry. License: MIT OR Apache-2.0.
 - Language: Rust. Library crate with a thin CLI on top; distributed as a single static binary (GitHub releases, Homebrew, cargo), optionally wrapped for PyPI/npm/NuGet later.
-- Binary engine: LIEF Rust crate 1.x (parse + edit PE, ELF, Mach-O from any host), behind an editing-backend trait. Validated on real binaries (`docs/research/lief-spike-rust.md`).
+- Binary engine: LIEF Rust crate 1.x (parse + edit PE, ELF, Mach-O from any host), behind an editing-backend trait. Validated on real binaries (`specs/001-libferry-v1/background/research/lief-spike-rust.md`).
 - macOS signing: `apple-codesign` crate for ad-hoc signing from any host (validated from Linux), with system `codesign` as an alternative backend.
 - Architecture: plan, then apply, then check.
   - `plan`: from seed binaries + per-target search roots, build the dependency graph by emulating each OS loader's search rules (never running ldd/otool/dumpbin or the host loader), apply preset + config, emit a JSON plan (included libs, sources, new names, every edit, every signing step).
