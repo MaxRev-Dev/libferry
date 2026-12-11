@@ -35,4 +35,4 @@
 - Initial spec validated against the design seed; four open policy/config
   decisions plus loader/safety boundaries are addressed in the clarification step.
 - Checklist checks specification quality, not completed implementation or passed
-  native runtime tests. Proposals remain pending maintainer review.
+  native runtime tests. All five clarification answers accepted with the maintainer's simplifications.

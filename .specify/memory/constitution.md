@@ -1,13 +1,17 @@
 <!--
 Sync Impact Report
-Version: unratified template → 1.0.0 (initial adoption)
-Principles: replace all five template placeholders with I–VIII below.
-Added sections: Engineering Constraints; Development and Release Gates.
-Removed sections: none (placeholder headings populated).
-Templates: updated .specify/templates/plan-template.md,
-.specify/templates/spec-template.md, .specify/templates/tasks-template.md.
-Installed command skills and checklist template: compatible; no changes needed.
-Runtime guidance: no project README or agent guidance file to synchronize yet.
+Version: 1.0.0 → 2.0.0 (maintainer-approved pre-implementation YAGNI amendment;
+incompatible relaxation of build/release requirements).
+Principles V, VI: only target-selected thin output from fat Mach-O input;
+apple-codesign is the sole v1 signing backend.
+Principle VII: focused test-first coverage, optional cached GDAL fixtures with
+explicit skip, native CI and a simple manual GDAL comparison.
+Principle VIII: normal lief-build download + CI cache, release checksums;
+no prebuilt pin manifest/reproducible-build mandate.
+Engineering Constraints: prefer smallest design satisfying the v1 stories.
+Templates: plan/tasks updated for simplified releases; spec remains compatible.
+Feature artifacts: all synchronized in specs/001-libferry-v1/.
+Migration: no implementation or published v1 contract exists yet.
 Deferred placeholders: none.
 -->
 # libferry Constitution
@@ -54,16 +58,17 @@ policy data MUST have pinned provenance and compatible redistribution notices.
 ### V. Any-Host, Explicit Target
 
 All supported ELF, PE and Mach-O operations MUST work independently of the host OS
-given the target libraries, including ad-hoc Mach-O signing and fat-slice handling.
+given the target libraries, including ad-hoc Mach-O signing and selection of the
+requested architecture from a fat Mach-O input (thin output).
 A target's OS, architecture and ABI MUST be explicit and validated; never silently
 select host architecture or mix incompatible inputs. Keep binary editing and signing
-behind independent backend interfaces; native signing utilities may be opt-in
-alternatives but never required for the default path.
+behind independent backend interfaces. apple-codesign is the only v1 signer;
+no native signing utility is required.
 
 ### VI. Verify Every Edit
 
 Every binary write MUST be followed by a fresh parse of the output and comparison
-against the planned changes and retained import/slice invariants; a backend write
+against the planned changes and retained import/architecture invariants; a backend write
 returning without an error is not evidence of success. Re-sign altered Mach-O and
 verify signatures after the final edit. Reject unsupported edits (including signed
 PE edits without explicit consent) with diagnostics. Final check MUST validate
@@ -71,33 +76,35 @@ the on-disk closure against target loader rules and effective policy.
 
 ### VII. Tests Against Real Binaries
 
-Each story MUST have failing tests before implementation, covering small fixtures,
-negative cases and relevant contract behavior. Real gdal.netcore packages are the
-acceptance baseline, not just synthetic headers. Before v1 release, reproduce the
-five existing RIDs' native file lists and dependency tables (or document reviewed
-differences), and pass their existing native-load/smoke tests on the target OS and
-architecture. Include Linux Docker load tests, macOS signing/load tests and Windows
-CI load tests. A successful structural edit alone cannot prove runtime compatibility.
+Each story MUST have focused failing tests before implementation, using small,
+trusted fixtures and representative failures. Real gdal.netcore 3.13.3.580 cached
+packages are the integration baseline; skip these optional tests with a clear
+message when packages are absent. Native CI MUST exercise Linux, macOS and Windows
+loads on the target architecture; Linux load tests may also run locally in Docker.
+Provide a simple folder/metadata comparison script and instructions for the
+maintainer to check real GDAL output parity and run existing smoke tests on the five
+RIDs. Explain differences; no automated upstream build/fixture pinning pipeline.
+Structural inspection alone cannot prove runtime compatibility.
 
 ### VIII. Redistributable Open Source
 
 libferry MUST be dual licensed MIT OR Apache-2.0. Distributions MUST carry both
 license texts and all required third-party licenses/notices, including statically
-linked LIEF and vendored policy data. Build and release inputs (including the LIEF
-prebuilt) MUST be pinned and integrity-checked; release builds must be repeatable
-using vendored/cached artifacts instead of uncontrolled network downloads.
+linked LIEF and vendored policy data. Use a locked Cargo workspace, lief-build's
+normal prebuilt download with CI caching, and release CLI artifacts with checksums for the five supported hosts.
 
 ## Engineering Constraints
 
 Rust library and separate CLI crates form one workspace. Use LIEF Rust 1.x behind
 an editing-backend trait, with a minimal PE name-editing path and an explicit
-fallback, and apple-codesign behind a signing-backend trait. Prefer data and
-format-specific modules over duplicate packager implementations. Input bundles are
+fallback, and apple-codesign behind a signing-backend trait. Prefer the smallest
+design that satisfies the four v1 stories; add no speculative
+abstractions, options or extension points. Use data and format-specific logic
+rather than duplicate packager implementations. Input bundles are
 not trusted as code. Constrain all outputs to the requested output root and handle
 collisions, incompatible architecture and unrepresentable edits explicitly.
-Distribution is a self-contained executable with statically linked LIEF; document
-remaining platform runtime dependencies, rather than claiming unsupported full
-static linkage.
+Distribution is a CLI executable with statically linked LIEF; do not claim
+fully static runtime linkage.
 
 ## Development and Release Gates
 
@@ -120,4 +127,4 @@ templates and affected specifications. Review constitution compliance at plannin
 implementation review and before release; unresolved violations block approval.
 Explicitly document compatible alternatives and their validation evidence.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-11 | **Last Amended**: 2026-12-11
+**Version**: 2.0.0 | **Ratified**: 2026-12-11 | **Last Amended**: 2026-12-11

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-11
 
-**Status**: Draft
+**Status**: Approved (maintainer-approved v1 scope, simplified before implementation)
 
 **Input**: [Maintainer design seed](../../docs/design-seed.md) and [research](../../docs/research/).
 
@@ -18,11 +18,11 @@ The same workflows must work on Linux, macOS and Windows.
 
 ### Session 2026-12-11
 
-- Q: Which target identifiers and architecture coverage? → A: (proposed, pending maintainer review) Use .NET-style canonical RIDs `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` (the five acceptance targets), plus `osx-universal2` for explicit x64+arm64 Mach-O; Linux means glibc ABI, not musl. Thin target requests may select only the matching fat slice; universal requests require both, never synthesize missing slices.
-- Q: How are config, overrides and plan versions represented? → A: (proposed, pending maintainer review) Strict TOML schema v1 for both built-ins and custom presets/config; merge base defaults → named preset → user config → explicit CLI overrides (scalar/list replacement, no implicit environment); JSON plan has independent integer `schema_version: 1`, complete effective settings, source digests and relative destinations. Reject unknown schema/fields; require new plan for changed inputs or incompatible schema.
-- Q: What are rename defaults and naming conventions? → A: (proposed, pending maintainer review) Flat and NuGet default to none (public binding names are sensitive); JNI/Maven defaults to original-content SHA-256 first 16 lowercase hex characters as suffix; macOS .app and AppDir default to none; always keep entry seeds and explicit plugin names by default, plus user keep patterns, VC runtime and unchanged signed PE. Provide configurable fixed suffix (e.g. `-maxrev`) and preserve ABI version/extension; hash conflicts fail rather than shorten or overwrite.
-- Q: Which system-library policies and provenance? → A: (proposed, pending maintainer review) Vendor reviewed architecture-aware snapshots derived from auditwheel 6.8.2 manylinux_2_35 policy for glibc/standard runtime exclusions and version data (default glibc 2.35, configurable), delvewheel 1.13.4 target-system lists plus explicit API-set/KnownDLL and UCRT rules (Windows 10+ baseline; VC redist from explicit roots, not system), and delocate-style /usr/lib and /System/Library rules for macOS; AppDir uses a reviewed AppImage excludelist overlay. Pin exact upstream revisions/content hashes and licenses/notices before shipping, never fetch policies at runtime. User include overrides may override soft exclusions but never hard glibc/loader or API-set/KnownDLL exclusion rules.
-- Q: What are the layout and failure boundaries? → A: (proposed, pending maintainer review) Stage new output directories only; no archive creation/merging, symlink outputs or automatic dlopen detection. Use real dereferenced files, explicit weak Mach-O missing-edge warnings (all delay/normal imports required), fail on unsupported runtime lookup mechanisms or conflicting destinations; do not mutate signed PE unless explicit signature-loss consent recorded in plan (no re-signing). Preserve public names via keep rules, not arbitrary string rewriting; publish only after successful re-parse/sign/check.
+- Q: Which target identifiers and architecture coverage? → A: (accepted) Use .NET-style canonical RIDs `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` (the five supported targets); Linux means glibc ABI, not musl. Select the requested architecture from fat Mach-O inputs; emit only that thin slice.
+- Q: How are config, overrides and plan versions represented? → A: (accepted) Strict TOML schema v1 for both built-ins and custom presets/config; merge preset → config file → explicit CLI flags (scalar/list replacement, no implicit environment); literal target-specific preset paths, no template tokens; JSON plan has independent integer `schema_version: 1`, complete effective settings, source digests and relative destinations. Reject unknown schema/fields; require new plan for changed inputs or incompatible schema.
+- Q: What are rename defaults and naming conventions? → A: (accepted) Flat and NuGet default to none (public binding names are sensitive); JNI/Maven defaults to original-content SHA-256 first 16 lowercase hex characters as suffix; macOS .app and AppDir default to none; always keep entry seeds and explicit plugin names by default, plus user keep patterns, VC runtime and unchanged signed PE. Provide configurable fixed suffix (e.g. `-maxrev`) and preserve ABI version/extension; hash conflicts fail rather than shorten or overwrite.
+- Q: Which system-library policies and provenance? → A: (accepted) Vendor reviewed architecture-aware snapshots derived from auditwheel 6.8.2 manylinux_2_35 policy for glibc/standard runtime exclusions and version data (default glibc 2.35, configurable), delvewheel 1.13.4 target-system lists plus explicit API-set/KnownDLL and UCRT rules (Windows 10+ baseline; VC redist from explicit roots, not system), and delocate-style /usr/lib and /System/Library rules for macOS; AppDir uses a reviewed AppImage excludelist overlay. Pin exact upstream revisions/content hashes and licenses/notices before shipping, never fetch policies at runtime. User include overrides may override soft exclusions but never hard glibc/loader or API-set/KnownDLL exclusion rules.
+- Q: What are the layout and failure boundaries? → A: (accepted) Stage new output directories only; no archive creation/merging, symlink outputs or automatic dlopen detection. Use real dereferenced files, explicit weak Mach-O missing-edge warnings (all delay/normal imports required), fail on unsupported runtime lookup mechanisms or conflicting destinations; do not mutate signed PE unless explicit signature-loss consent recorded in plan (no re-signing). Preserve public names via keep rules, not arbitrary string rewriting; copy/edit in a temporary sibling directory, verify, and rename to absent output on success; reject stale source digests.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -97,8 +97,8 @@ differentiator.
 
 **Independent Test**: From a Linux host, prepare a PE DLL closure and a Mach-O
 closure (including fat x64/arm64 inputs), check both; transfer outputs to Windows
-and macOS for native load/signature checks. Repeat static preparation on macOS
-and Windows hosts with all target formats.
+and macOS for native load/signature checks. Run focused cross-target preparation
+tests on the supported hosts.
 
 **Acceptance Scenarios**:
 
@@ -108,8 +108,8 @@ and Windows hosts with all target formats.
    decisions result.
 2. **Given** a required Mach-O slice or an architecture mismatch, **When**
    resolving, **Then** the planner selects compatible dependencies for the
-   requested slice set, preserves and verifies every shipped slice, or fails
-   if the requested slice set cannot be supplied.
+   requested architecture, selects only that slice from fat inputs, and emits
+   thin output, or fails if the architecture cannot be supplied.
 3. **Given** edited or unsigned Mach-O files, **When** applying, **Then** they
    are ad-hoc signed and their signatures checked; check detects unsigned or
    invalid signatures even on a non-macOS host.
@@ -184,17 +184,16 @@ through the same mechanism.
 - **FR-002**: Accept explicit target, one or more seed libraries/executables,
   ordered target search roots, target path mappings, output location and config;
   reject incompatible formats, architectures and unsupported target ABI.
-  Canonical v1 targets are the five acceptance RIDs and osx-universal2;
-  thin Mach-O target requests select the matching slice, universal2 requires
-  both x64 and arm64. Native host release platforms are Linux x64/arm64,
-  macOS x64/arm64 and Windows x64. Reject unsupported target names.
+  Canonical v1 targets are the five accepted RIDs; Mach-O selects the requested
+  architecture from fat inputs and emits thin output. Native release hosts are
+  Linux x64/arm64, macOS x64/arm64 and Windows x64. Reject unsupported targets.
 - **FR-003**: Discover the complete required dependency closure by statically
   emulating target loader search rules, including transitive dependencies,
   cycles, aliases, and versioned names. Never execute target binaries, a loader,
   or external inspection commands in plan/apply/check.
 - **FR-004**: Classify system vs bundled dependencies with versioned target policy
   data and user overrides; never bundle the ELF glibc/loader family. Record
-  inclusion/exclusion rationale and ordered search evidence. Hard excludes
+  the resolved source or exclusion reason. Hard excludes
   (glibc/loader family, target Windows API sets and KnownDLLs) cannot be overridden;
   VC runtime dependencies are taken from explicit redist roots, not system classification;
   UCRT is a target-platform dependency (Windows 10+ baseline).
@@ -206,10 +205,10 @@ through the same mechanism.
   Plan schema version 1 is independent of product version; unknown fields and
   incompatible schema versions fail, not silently downgrade.
 - **FR-006**: Apply saved plan decisions without re-resolving sources or policy;
-  preflight unsupported plan versions, unsafe paths, conflicts and changed inputs.
-  Copy/edit staged files only, preserve input bytes, and leave no published
-  partial bundle on failure. v1 applies only into a new, absent output root;
-  it does not merge into or overwrite existing folders. Dereference input
+  reject unsupported plan versions, unsafe paths, conflicts and stale input SHA-256
+  digests. Copy/edit in a temporary sibling directory, verify, then rename to
+  a new absent output root; preserve input bytes and leave no partial output.
+  Fail if the output exists; do not merge or overwrite. Dereference input
   symlink aliases to regular files; no output symlinks.
 - **FR-007**: Rewrite ELF dependency names and SONAMEs when applicable, remove
   build search paths and use per-binary relative DT_RUNPATH based on `$ORIGIN`,
@@ -217,13 +216,13 @@ through the same mechanism.
   the configured glibc floor.
 - **FR-008**: Rewrite Mach-O bundled load paths and install IDs, remove obsolete
   LC_RPATH entries, use only layout-relative `@loader_path`/`@rpath` lookup for
-  bundled dependencies, and handle all shipped fat slices.
+  bundled dependencies; select the requested architecture from fat inputs.
 - **FR-009**: Stage Windows EXEs/DLLs requiring one shared closure in a flat
   loading directory; update normal and delay-import names and DLL export
   identity where renamed. Preserve imported symbols and valid unchanged
   signatures; reject signed edits by default, with explicit consent required
   to drop the signature.
-- **FR-010**: Ad-hoc sign unsigned or modified Mach-O outputs from any supported
+- **FR-010**: Ad-hoc sign unsigned or modified thin Mach-O outputs from any supported
   host and validate signatures after signing; retain valid unchanged signatures.
 - **FR-011**: Offer no rename, fixed suffix, and deterministic original-content
   hash rename modes with per-library keep exceptions; preserve public seed
@@ -232,54 +231,50 @@ through the same mechanism.
   hex characters of original SHA-256 precedes the format's ABI version/extension.
   Update all affected edges and identities; reject ambiguous/colliding output names.
 - **FR-012**: Re-parse every binary write to verify planned edits and preserved
-  dependency/symbol/slice invariants and report mismatch or parse error as failure.
+  dependency/symbol/architecture invariants and report mismatch or parse error as failure.
 - **FR-013**: Check a standalone output directory with target/preset/config,
-  optionally against its plan, reporting unresolved deps, leaked system libs,
-  glibc floor violations, unsigned/invalid Mach-O, import/self-identity mismatch
-  non-relocatable bundled paths, malformed native members and an empty native
-  closure. Without a plan, check verifies present binaries, not omitted unrelated
-  files; with a plan, verify the expected member list and data digests. Exit
-  nonzero for violations.
+  reporting unresolved deps, leaked system libs, glibc floor violations,
+  unsigned/invalid Mach-O, import/self-identity mismatch, non-relocatable bundled
+  paths and malformed/empty native bundles. Verify present binaries without a plan;
+  exit nonzero for violations.
 - **FR-014**: Plan, apply and check ELF, PE and Mach-O targets on each supported
-  host OS using only explicit target data, including fat Mach-O and architecture
-  compatibility, not host environment discovery.
+  host OS using only explicit target data, including target-architecture selection from fat Mach-O inputs,
+  not host environment discovery.
 - **FR-015**: Ship NuGet runtimes, JNI/Maven jar, macOS .app and Linux
   AppDir/AppImage staging presets as data; each defines supported targets,
-  destination templates, relative search-path policy, rename behavior and
+  literal destination directories per target, lookup paths, rename behavior and
   system-lib policy. Support user-authored data presets with the same interface.
-  Presets/config use strict TOML schema v1 and precedence base → preset → user
-  config → explicit CLI flags (replace scalar/list values). Flat, NuGet, .app
+  Presets/config use strict TOML schema v1 and precedence preset → config file → explicit CLI flags (replace scalar/list
+  values). Flat, NuGet, .app
   and AppDir default to no rename; JNI/Maven defaults to hash. Layouts:
-  flat at root; NuGet runtimes/<rid>/native; JNI/Maven natives/<rid> (customizable
+  flat at root; NuGet runtimes/RID/native; JNI/Maven natives/RID (customizable
   resource path); .app Contents/MacOS + Contents/Frameworks + Contents/PlugIns
   + Contents/Resources;
   AppDir usr/bin + usr/lib + usr/share. Each native plugin is a seed.
-  NuGet/JNI accept the five standard RIDs; macOS .app and flat can also
-  stage universal2; AppDir is ELF-only.
+  NuGet/JNI and flat accept the five RIDs; .app is Mach-O-only and AppDir
+  ELF-only. Each preset stores literal directories for the supported target.
 - **FR-016**: Include explicit extra file mappings and native plugin seeds;
   copy non-binary data byte-for-byte, scan native extras recursively and place
   files only within output root; detect extra file conflicts before writing.
 - **FR-017**: Provide clear machine-readable and human-readable diagnostics
   identifying failing target, binary, missing/conflicting edge or edit,
   attempted resolutions and corrective context.
-- **FR-018**: Distribute dual MIT OR Apache-2.0 licensed library and standalone
-  CLI artifacts for supported host platforms, with third-party notices,
-  including the linked binary engine and vendored policies, and documented
-  host runtime prerequisites.
+- **FR-018**: Make the dual MIT OR Apache-2.0 licensed library crate available in source
+  and distribute standalone CLI artifacts for five hosts, with checksums and required
+  third-party notices, including linked LIEF and vendored policies.
 
 ### Key Entities *(include if feature involves data)*
 
-- **Target**: OS, architecture or explicit fat slice set, ABI, target path semantics.
+- **Target**: OS, architecture, ABI, target path semantics.
 - **Seed/extra file**: User-provided source and role; optional destination mapping.
 - **Policy/preset**: Versioned target exclusion rules, layout, rename defaults,
   user overrides, glibc floor, upstream provenance.
-- **Binary and dependency edge**: Source path/content identity, format, slice(s),
+- **Binary and dependency edge**: Source path/content identity, format, architecture,
   library self-identity, raw import, importing binary, resolved library or
-  exclusion reason, required/optional kind and resolution trace.
+  exclusion reason and required/optional kind.
 - **Plan**: Versioned immutable record of effective settings, inputs, graph,
   destinations, copy, edit and sign actions.
-- **Check report**: Finding collection with stable diagnostic codes and
-  pass/fail status, bound to target and policy; optionally compares plan.
+- **Check report**: Finding collection with pass/fail status and actionable diagnostics.
 
 ## Success Criteria *(mandatory)*
 
@@ -294,29 +289,31 @@ through the same mechanism.
 - **SC-003**: For suffix/hash/keep fixtures on all formats, 100% of planned
   filenames, references and self-identities match fresh inspection; native
   load tests pass and signed-edited PE is refused without consent.
-- **SC-004**: The host/target matrix stages and checks the five gdal.netcore
-  RIDs on each supported host OS; all selected Mach-O slices and signatures
-  pass validation, and no target execution or host loader is needed for bundling.
+- **SC-004**: Focused cross-target tests cover all three formats and five RIDs across
+  supported hosts; requested Mach-O architectures and signatures validate,
+  and no target execution or host loader is needed for bundling.
 - **SC-005**: Each of four built-in presets and one custom preset passes its
   layout and relocation fixture; all declared extras are present at requested
   destinations with exact non-binary content.
 - **SC-006**: Check rejects all seeded unresolved import, system leak, glibc
   floor, invalid/unsigned Mach-O, and mismatched filename/identity cases
   with a specific diagnostic and non-success result, independently of apply.
-- **SC-007**: Before v1 release, on vcpkg/build output for all five gdal.netcore
-  RIDs, reproduce packaged native file lists and import/needed tables with
-  zero unexplained differences; existing gdal.netcore load/smoke tests pass on
-  Linux, macOS and Windows targets. Cached packaged binaries are a real-binary
-  regression baseline, not a substitute for this build-output parity gate.
+- **SC-007**: Use the supplied comparison script on libferry and gdal.netcore
+  package directories: it reports file list and dependency-table differences
+  (DT_NEEDED/install names/imports). On available build outputs, maintainer
+  explains differences and runs existing smoke tests for the five RIDs; no
+  automated upstream input pinning. Cached 3.13.3.580 integration tests run
+  when the packages are present, otherwise clearly report skips.
 - **SC-008**: Release artifacts for each supported host include both project
-  license texts, applicable third-party notices and documented runtime requirements.
+  license texts, applicable third-party notices and checksums.
 
 ## Assumptions
 
 - The supported scope is native libraries and executable seeds in plain folders;
   ecosystem packaging (nupkg/jar/AppImage container creation), package-manager
   build orchestration, automatic discovery of arbitrary dlopen plugins,
-  Developer-ID signing/notarization and Authenticode re-signing are out of scope.
+  Developer-ID signing/notarization, Authenticode re-signing and universal
+  Mach-O output are out of scope.
 - For inputs using runtime-specific search mechanisms not represented in config,
   fail with a diagnostic rather than claiming complete OS loader emulation.
 - Consumers supply native build outputs, target roots, and paths of extras;

@@ -156,7 +156,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX Performance optimization across all stories
 - [ ] TXXX [P] Additional unit tests as required in tests/unit/
 - [ ] TXXX Security hardening
-- [ ] TXXX Validate real-binary acceptance, licensing/notices and pinned release inputs
+- [ ] TXXX Validate real-binary acceptance, licensing/notices and release checksums
 - [ ] TXXX Run quickstart.md validation
 
 ---

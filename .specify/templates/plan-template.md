@@ -44,7 +44,7 @@ Evaluate each principle in .specify/memory/constitution.md, with evidence and
 an explicit pass/fail before research and after design. Include library/CLI
 separation, static target resolution, deterministic versioned plans, data-driven
 policies/presets, any-host backends, fresh-parse verification, real-binary/native-load
-acceptance, and licensing/reproducible release inputs. A failed MUST blocks planning.
+acceptance, and licensing and simple cached release builds. A failed MUST blocks planning.
 
 ## Project Structure
 
