@@ -167,6 +167,45 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
 }
 
 #[test]
+fn unmapped_absolute_macho_rpaths_are_discarded() {
+    use lief::macho::{
+        self,
+        commands::{LoadCommandTypes, RPath},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    fs::create_dir(root.join("input")).unwrap();
+    let entry = root.join("input/liba.dylib");
+    fs::copy(fixtures.join("liba.dylib"), &entry).unwrap();
+    let fat = macho::FatBinary::parse(&entry).unwrap();
+    let mut binary = fat.iter().next().unwrap();
+    binary.remove_commands_by_type(LoadCommandTypes::Rpath);
+    for path in ["/build/../lib", "/usr/local//lib"] {
+        binary.add_command(RPath::new(path)).unwrap();
+    }
+    binary.write(&entry);
+    let config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxArm64),
+            output: Some(root.join("bundle")),
+            seeds: Some(vec![Seed {
+                path: entry,
+                role: None,
+                destination: None,
+            }]),
+            search_roots: Some(vec![fixtures]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    assert_eq!(plan(&config).unwrap().files.len(), 3);
+}
+
+#[test]
 fn standalone_check_rejects_unsigned_macho() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

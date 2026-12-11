@@ -220,6 +220,19 @@ fn loader_context_inherits_rpath_but_not_runpath_and_preserves_root_order() {
 }
 
 #[test]
+fn unmapped_absolute_elf_lookup_paths_are_discarded() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    for inherited in [false, true] {
+        set_paths(
+            &ws.input("liba.so"),
+            inherited,
+            "/build/../lib:/usr/local//lib",
+        );
+        assert_eq!(plan(&ws.config).unwrap().files.len(), 3);
+    }
+}
+
+#[test]
 fn cycle_and_alias_resolve_one_canonical_file() {
     let ws = Workspace::new(Target::LinuxArm64, "liba.so");
     // Add a back-edge using a real fixture. The metadata-only cycle is not loaded.

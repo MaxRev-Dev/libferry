@@ -501,8 +501,14 @@ impl Config {
     /// Map a target absolute path using the most specific component-boundary
     /// match. No match means no mapping; never fall back to a host path.
     pub fn map_target_path(&self, path: &str) -> Result<Option<PathBuf>> {
-        let path = normalize_absolute_target(path, self.target)?;
         let windows = self.target == Target::WinX64;
+        // Compare target components before validating the path: build-only
+        // lookup paths outside all mappings are never used.
+        let path = if windows {
+            path.replace('\\', "/")
+        } else {
+            path.to_owned()
+        };
         let path_parts: Vec<_> = path.split('/').filter(|p| !p.is_empty()).collect();
         let mut best: Option<(usize, PathBuf)> = None;
         for mapping in &self.path_mappings {
@@ -510,7 +516,7 @@ impl Config {
             // Compare corresponding components instead of matching an arbitrary
             // string prefix (e.g. /sdk must not match /sdk-other).
             let prefix_parts: Vec<_> = prefix.split('/').filter(|p| !p.is_empty()).collect();
-            if prefix.starts_with("//") != path.starts_with("//")
+            if (windows && prefix.starts_with("//") != path.starts_with("//"))
                 || prefix_parts.len() > path_parts.len()
                 || !prefix_parts.iter().zip(&path_parts).all(|(a, b)| {
                     crate::model::case_key(a, windows) == crate::model::case_key(b, windows)
@@ -518,6 +524,7 @@ impl Config {
             {
                 continue;
             }
+            normalize_absolute_target(&path, self.target)?;
             if best
                 .as_ref()
                 .is_none_or(|(len, _)| prefix_parts.len() > *len)

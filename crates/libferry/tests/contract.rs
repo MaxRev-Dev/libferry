@@ -213,6 +213,29 @@ host_root = "library"
     );
     assert_eq!(config.map_target_path(r"C:\SDK-other\A.dll").unwrap(), None);
     assert!(config.map_target_path(r"C:\SDK\..\outside.dll").is_err());
+    assert_eq!(config.map_target_path(r"C:\other\..\A.dll").unwrap(), None);
+}
+
+#[test]
+fn unmapped_build_paths_are_ignored_but_mapped_paths_remain_strict() {
+    for rid in ["linux-x64", "osx-arm64"] {
+        let config = config_from(&format!(
+            "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'"
+        ))
+        .unwrap();
+        for path in ["/other/../lib", "/other//lib"] {
+            assert_eq!(config.map_target_path(path).unwrap(), None);
+        }
+        let config = config_from(&format!(
+            "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'\n[[path_mappings]]\ntarget_prefix = '/sdk'\nhost_root = 'sdk'"
+        )).unwrap();
+        for path in ["/other/../lib", "/other//lib"] {
+            assert_eq!(config.map_target_path(path).unwrap(), None);
+        }
+        for path in ["/sdk/../lib", "/sdk//lib"] {
+            assert!(config.map_target_path(path).is_err(), "{path}");
+        }
+    }
 }
 
 #[test]
