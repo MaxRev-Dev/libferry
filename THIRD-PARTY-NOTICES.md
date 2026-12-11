@@ -7,7 +7,7 @@ the following third-party software and policy data.
 ## LIEF
 
 [LIEF 1.0.0](https://github.com/lief-project/LIEF/tree/1.0.0), including the
-Rust bindings, is Apache-2.0 licensed. Copyright 2017–2026 R. Thomas and
+Rust bindings, is Apache-2.0 licensed. Copyright 2017 - 2026 R. Thomas and
 Quarkslab. The statically linked library uses vendored C++ dependencies.
 The upstream license and applicable vendored license texts are retained in
 [LIEF-THIRD-PARTY.txt](licenses/LIEF-THIRD-PARTY.txt).

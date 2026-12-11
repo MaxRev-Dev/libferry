@@ -28,6 +28,9 @@ runtime verification. Consumer runtime requirements beyond GLIBC (e.g.
 GLIBCXX) remain the caller's responsibility.
 
 The reviewed policy is shipped locally; no downloads occur at runtime.
+The retained AUDITWHEEL-LICENSE and DELVEWHEEL-LICENSE files are extracts
+of the applicable notices, so their file hashes differ from the upstream
+license file hashes recorded here.
 
 ## windows (schema 1; Windows 10+ x64)
 
@@ -66,9 +69,10 @@ at revision `c6b215fdd8b3d4df8de5e78debbe34ebea454259`
 The [MIT notice](../crates/libferry/data/policies/APPIMAGE-LICENSE)
 has SHA-256 `d7308d4f07cf98da3b2073c116378a0681e5bf28693ac7e9b538316564c6706a`.
 
-Take active filename entries only, remove duplicates and entries already
-covered by mandatory linux-gnu rules (including the legacy glibc libcidn,
-which is now explicitly hard-excluded). These are soft exclusions, including
+The overlay retains active filename entries, removes duplicates within the
+upstream list and omits entries already hard-excluded by linux-gnu (including
+legacy glibc libcidn). The two overlaps with linux-gnu soft rules,
+`libstdc++.so.6` and `libgcc_s.so.1`, remain in the overlay. These are soft exclusions, including
 graphics-driver libraries, desktop and audio components, and assumed base
 libraries. They apply by default only to the AppDir preset; user includes can
 override them, and custom configurations can remove the overlay entirely

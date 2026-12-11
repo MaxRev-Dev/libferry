@@ -467,8 +467,9 @@ fn append_names(
 }
 
 /// First-fit placement in zero-filled, file-backed read-only section tails.
-/// Compute every placement before making any change, so failure is a clean
-/// signal to try the last-resort LIEF rebuild.
+/// Compute every placement before making any change. On failure the caller
+/// can try the last-resort LIEF rebuild for ordinary names; longer forwarder
+/// and delay-import names require direct placement.
 fn pad_names(
     bytes: &mut [u8],
     layout: &Layout,

@@ -1,3 +1,4 @@
+# Derived from delvewheel 1.13.4 (MIT); see docs/policies.md for provenance.
 schema_version = 1
 id = "windows"
 hard = [
