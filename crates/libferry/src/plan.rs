@@ -370,11 +370,12 @@ pub fn plan(config: &Config) -> Result<Plan> {
         if metadata.role == FileRole::Library
             && (metadata.format == BinaryFormat::Elf || metadata.self_identity.is_some())
             && metadata.self_identity.as_ref() != Some(&identity)
+            // PE's export-directory Name is not used by the loader. Keep
+            // the existing value unless this file is actually being renamed.
             && !(metadata.format == BinaryFormat::Pe
-                && metadata
-                    .self_identity
-                    .as_ref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(leaf(destination))))
+                && (basename(source)?.eq_ignore_ascii_case(leaf(destination))
+                    || metadata.self_identity.as_ref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(leaf(destination)))))
         {
             edits.self_identity = Some(identity);
         }
@@ -522,9 +523,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
         } else {
             LiefBackend.check_capability(source, config.target, &edits)?;
         }
-        let sign = metadata.format == BinaryFormat::MachO
-            && (edits != Edits::default()
-                || metadata.signature == crate::model::SignatureState::Absent);
+        let sign = metadata.requires_signing(&edits);
         files.push(PlannedFile {
             source: source.clone(),
             sha256: digest.clone(),

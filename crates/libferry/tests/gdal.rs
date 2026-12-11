@@ -171,6 +171,23 @@ fn cached_signed_pe_is_copied_unchanged_or_requires_consent() {
         std::fs::read(config.output.join("vcruntime140.dll")).unwrap(),
         original_bytes
     );
+    // A vendor may distribute the signed DLL under a different filename
+    // from its export table name. Copying it without renaming the file
+    // must not require signature-loss consent.
+    let alias_dir = root.join("alias-input");
+    std::fs::create_dir(&alias_dir).unwrap();
+    let alias = alias_dir.join("vendor.dll");
+    std::fs::copy(&source, &alias).unwrap();
+    config.seeds[0].path = alias;
+    config.output = root.join("alias-bundle");
+    let copied_alias = plan(&config).unwrap();
+    apply(&copied_alias).unwrap();
+    assert_eq!(
+        std::fs::read(config.output.join("vendor.dll")).unwrap(),
+        original_bytes
+    );
+    assert!(check(&config).unwrap().success);
+    config.seeds[0].path = source.clone();
     config.output = root.join("consented");
     config.seeds[0].destination = Some("vc-test.dll".into());
     let error = plan(&config).unwrap_err();

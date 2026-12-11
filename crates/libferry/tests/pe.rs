@@ -731,3 +731,28 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
         );
     }
 }
+
+#[test]
+fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = setup(&root);
+    let source = root.join("input/vendor.dll");
+    fs::rename(root.join("input/c-dependency.dll"), &source).unwrap();
+    let original = fs::read(&source).unwrap();
+    config.seeds[0].path = source;
+    for mode in [RenameMode::None, RenameMode::Suffix] {
+        config.rename.mode = mode;
+        config.rename.suffix = Some("-test".into());
+        config.output = root.join(format!("bundle-{mode:?}"));
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 1);
+        assert_eq!(bundle.files[0].edits, Default::default());
+        apply(&bundle).unwrap();
+        assert_eq!(
+            fs::read(config.output.join("vendor.dll")).unwrap(),
+            original
+        );
+        assert!(check(&config).unwrap().success);
+    }
+}

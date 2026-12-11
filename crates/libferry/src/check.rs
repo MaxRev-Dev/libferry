@@ -215,7 +215,8 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 if let Some(identity) = &metadata.self_identity {
                     let matches = match metadata.format {
                         BinaryFormat::Elf => identity == &name,
-                        BinaryFormat::Pe => identity.eq_ignore_ascii_case(&name),
+                        // PE loading uses the actual filename, not the export Name.
+                        BinaryFormat::Pe => true,
                         BinaryFormat::MachO => {
                             identity == &format!("@loader_path/{name}")
                                 || identity == &format!("@rpath/{name}")

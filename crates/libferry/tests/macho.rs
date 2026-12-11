@@ -184,3 +184,51 @@ fn standalone_check_rejects_unsigned_macho() {
     .unwrap();
     assert!(!check(&config).unwrap().success);
 }
+
+#[test]
+fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
+    use lief::generic::Section;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries/osx-arm64/libc-fixture.1.dylib");
+    let mut config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxArm64),
+            output: Some(root.join("valid")),
+            seeds: Some(vec![Seed {
+                path: fixture,
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    apply(&plan(&config).unwrap()).unwrap();
+    let source = config.output.join("libc-fixture.1.dylib");
+    let fat = lief::macho::FatBinary::parse(&source).unwrap();
+    let binary = fat.iter().next().unwrap();
+    let text = binary.sections().find(|s| s.name() == "__text").unwrap();
+    let mut invalid = fs::read(&source).unwrap();
+    invalid[text.offset() as usize] ^= 1;
+    fs::write(&source, &invalid).unwrap();
+    assert_eq!(
+        LiefBackend
+            .inspect(&source, Target::OsxArm64)
+            .unwrap()
+            .signature,
+        SignatureState::Invalid
+    );
+    config.seeds[0].path = source.clone();
+    config.output = root.join("repaired");
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files[0].edits, Default::default());
+    assert!(bundle.files[0].sign);
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success);
+    assert_eq!(fs::read(source).unwrap(), invalid);
+}

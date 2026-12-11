@@ -212,6 +212,13 @@ pub struct BinaryMetadata {
     pub signature: SignatureState,
 }
 
+impl BinaryMetadata {
+    pub(crate) fn requires_signing(&self, edits: &Edits) -> bool {
+        self.format == BinaryFormat::MachO
+            && (edits != &Edits::default() || self.signature != SignatureState::Valid)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedImport {

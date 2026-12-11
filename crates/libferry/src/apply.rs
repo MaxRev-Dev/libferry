@@ -201,9 +201,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 }
             }
         }
-        let must_sign = plan.target.format() == crate::model::BinaryFormat::MachO
-            && (file.edits != crate::model::Edits::default()
-                || original.signature == crate::model::SignatureState::Absent);
+        let must_sign = original.requires_signing(&file.edits);
         if must_sign != file.sign {
             return Err(Error::new(
                 "recorded Mach-O signing decision differs from required action",
