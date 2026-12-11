@@ -59,13 +59,6 @@ fn binary_error(path: &Path, target: Target, message: impl Into<String>) -> Erro
 }
 
 fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
-    if target.format() != BinaryFormat::Elf {
-        return Err(binary_error(
-            path,
-            target,
-            "only ELF is supported by this backend yet",
-        ));
-    }
     if path.to_str().is_none() {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }

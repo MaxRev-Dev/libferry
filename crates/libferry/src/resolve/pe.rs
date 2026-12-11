@@ -13,12 +13,13 @@ use std::{
 pub(super) fn candidates(config: &Config, importer: &Path, name: &str) -> Result<Vec<PathBuf>> {
     flat_name(name)?;
     let mut roots = Vec::new();
-    if crate::config::vc_runtime(name)? {
+    let vc_runtime = crate::config::vc_runtime(name)?;
+    if vc_runtime {
         roots.extend(config.redist_roots.iter().map(PathBuf::as_path));
     }
     roots.extend(importer.parent());
     roots.extend(config.search_roots.iter().map(PathBuf::as_path));
-    if !crate::config::vc_runtime(name)? {
+    if !vc_runtime {
         roots.extend(config.redist_roots.iter().map(PathBuf::as_path));
     }
     let mut paths = Vec::new();

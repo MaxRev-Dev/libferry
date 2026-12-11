@@ -34,11 +34,9 @@ fn expand(
         )?));
     }
     if let Some(tail) = name.strip_prefix("@executable_path") {
-        let executable = executable
-            .or(config.executable_context.as_deref())
-            .ok_or_else(|| {
-                Error::new("@executable_path requires an explicit executable context")
-            })?;
+        let executable = executable.ok_or_else(|| {
+            Error::new("@executable_path requires an explicit executable context")
+        })?;
         return Ok(Some(relative(
             executable
                 .parent()
