@@ -86,16 +86,22 @@ integrity, not Developer ID trust, notarization, or app-bundle seals.
 ### Supported edit limits
 
 - Fitting PE import and delay-import names and export DLL identities are
-  patched in place and the PE checksum is recomputed. Longer normal import
-  or export names use LIEF's supported rebuild path, which can add sections
-  and enlarge the file. The planned backend is recorded per file; the
-  staged file is re-parsed and imports, IAT addresses, export identity,
-  symbols, target architecture and checksum are verified.
-- Longer delay-import names are not supported by LIEF's rebuild API; refuse
-  at planning rather than leave a stale import. Bound PE tables and
-  old-style VA/bound delay imports are unsupported for editing. PE import
-  and export names to edit must use ASCII. Managed PE images and path-based
-  DLL imports are unsupported in v1.
+  patched in place. For longer names, append a single small read-only
+  initialized-data `.dllname` section containing deduplicated NUL-terminated
+  strings, repointing only the corresponding descriptor name RVAs. If no
+  section header fits or an overlay would be displaced, use zero padding in
+  existing read-only initialized-data sections without moving their contents.
+  LIEF rebuilding is the last resort for longer normal import/export names
+  when neither direct placement is possible. Recompute the PE checksum and
+  record the chosen per-file path in the plan (`in_place`, `appended_section`,
+  `section_padding`, or `lief_rebuild`). Re-parse and verify imports, IAT
+  addresses, export identity, symbols, target architecture and checksum.
+  Regenerate saved PE plans from before this name-placement change.
+- A longer delay-import name is supported by either direct placement, but
+  not by LIEF rebuilding; if neither placement fits, refuse at planning.
+  Bound PE tables and old-style VA/bound delay imports are unsupported for
+  editing. PE import/export names to edit must use ASCII. Managed PE
+  images and path-based DLL imports are unsupported in v1.
 - Mach-O load-command/header capacity is finite. An unsigned image needs
   space for the signature load command. Use appropriately padded input
   binaries (the test generator uses `-headerpad`). If an edit cannot be
@@ -127,26 +133,48 @@ GDAL 3.13.3.580 inputs. The Linux-produced and native-produced macOS
 bundles each contain 70 arm64 dylibs (69 renamed with `-test`); all 70
 passed native `codesign -v`, and loading `libgdal.39.dylib` with Python
 `ctypes` from a different working directory returned `3.13.3` from
-`GDALVersionInfo(b"RELEASE_NAME")`. The Linux-produced Windows bundle
-contains 59 DLLs (53 renamed, 54 LIEF rebuilds, 5 unchanged including
+`GDALVersionInfo(b"RELEASE_NAME")`. The original Linux-produced Windows bundle
+contained 59 DLLs (53 renamed, 54 LIEF rebuilds, 5 unchanged including
 signed redistributable/ODBC DLLs). A separate shorter-name real Windows
-bundle contains 59 DLLs (1 renamed, 5 in-place edits, 54 unchanged).
-Both passed standalone check, and the suffix bundle's 59 PE images were
-also inspected using LLVM objdump outside the bundler. Native Windows
-loading and every hosted CI matrix leg remain required **before release**;
+bundle contained 59 DLLs (1 renamed, 5 in-place edits, 54 unchanged).
+Both passed standalone check. The subsequent PE name-placement correction
+revalidated the real 59-DLL closure with suffix `-maxrev` and no rebuilds
+(see below). Native Windows loading and every hosted CI matrix leg
+remain required **before release**;
 these have not yet been run locally or published to GitHub.
 
 The Linux/arm64 container also staged the 69-library renamed Linux/arm64
 GDAL closure, checked it, and loaded it with Python ctypes from `/`,
 returning `3.13.3`. The complete macOS-host cached-package suffix run measured:
 
-| RID | Bundled | Renamed | PE in-place | PE LIEF rebuild | Mach-O signed |
-|---|---:|---:|---:|---:|---:|
-| linux-x64 | 69 | 68 | — | — | — |
-| linux-arm64 | 69 | 68 | — | — | — |
-| osx-x64 | 74 | 73 | — | — | 74 |
-| osx-arm64 | 70 | 69 | — | — | 70 |
-| win-x64 | 59 | 53 | 0 | 54 | — |
+| RID | Bundled | Renamed | PE in-place | PE appended | PE padding | PE rebuild | Mach-O signed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| linux-x64 | 69 | 68 | — | — | — | — | — |
+| linux-arm64 | 69 | 68 | — | — | — | — | — |
+| osx-x64 | 74 | 73 | — | — | — | — | 74 |
+| osx-arm64 | 70 | 69 | — | — | — | — | 70 |
+| win-x64 | 59 | 53 | 0 | 54 | 0 | 0 | — |
+
+For the corrected Windows run (`-maxrev`), total input bytes were
+101,898,688 and output bytes 101,926,848 (+28,160 bytes, about 0.028%).
+53 files grew by 512 bytes and only `gdal.dll` grew by 1,024 bytes
+(664 bytes of distinct name strings, aligned to 1,024). The earlier
+`-test` rebuild run grew by 3,570,176 bytes, including 111,616 bytes
+for `gdal.dll`. The new 59-file bundle passed plan/apply/check, LIEF
+fresh-parsing verification and independent LLVM objdump checks of every
+normal import name against the saved plan. The five unchanged signed
+files also matched their original SHA-256 digests.
+
+No 3.13.3.653-or-later Windows package existed in the local NuGet cache.
+Instead, the actual gdal.netcore C# `PeImportRenamer.cs` was executed
+read-only against separate copies of the same 3.13.3.580 inputs using
+the exact saved rename decisions. All 59 Rust outputs from both macOS and Linux/arm64 Docker were
+**byte-for-byte identical** to the C# outputs, including every section
+table; the new
+`.dllname` raw sizes for `gdal.dll`, `arrow-maxrev.dll` and
+`libcurl-maxrev.dll` were 1,024, 512 and 512 bytes respectively.
+The focused fixtures separately prove the fitting, no-header-room padding,
+overlay-preservation and last-resort rebuild paths.
 
 The real Windows suffix bundle preserved the five original certificate
 tables (signed VC/ODBC DLLs) without changing their bytes. A separate test

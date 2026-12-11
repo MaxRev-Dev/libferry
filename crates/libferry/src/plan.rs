@@ -408,12 +408,18 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 }
                 edits.remove_pe_signature = true;
             }
-            edits.pe_backend = crate::pe_edit::backend(&edits, metadata.self_identity.as_deref())?;
+            edits.pe_backend = crate::pe_edit::backend(
+                source,
+                &crate::backend::parse_pe(source, config.target)?,
+                &edits,
+            )
+            .map_err(|e| resolve::contextual(e, &config, source, None))?;
+        } else {
+            LiefBackend.check_capability(source, config.target, &edits)?;
         }
         let sign = metadata.format == BinaryFormat::MachO
             && (edits != Edits::default()
                 || metadata.signature == crate::model::SignatureState::Absent);
-        LiefBackend.check_capability(source, config.target, &edits)?;
         files.push(PlannedFile {
             source: source.clone(),
             sha256: digest.clone(),

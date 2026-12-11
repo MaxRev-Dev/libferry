@@ -246,6 +246,8 @@ pub struct VersionDependencyChange {
 #[serde(rename_all = "snake_case")]
 pub enum PeEditBackend {
     InPlace,
+    AppendedSection,
+    SectionPadding,
     LiefRebuild,
 }
 

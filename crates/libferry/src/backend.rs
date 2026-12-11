@@ -611,16 +611,23 @@ fn pe_exports(binary: &pe::Binary) -> Vec<(String, u16, u32)> {
 fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> {
     let bin = parse_pe(path, target)?;
     let original = inspect_pe(&bin, path, target)?;
-    crate::pe_edit::capability(path, &bin, edits)?;
     if edits == &Edits::default() {
         return Ok(());
     }
     let exports = pe_exports(&bin);
     let iat = pe_iat(&bin);
     let mut expected = original.clone();
-    // First apply every fitting edit without rebuilding tables. A rebuild is
-    // reserved for longer normal imports/export names, after this intermediate
-    // image has been re-read and verified.
+    // The name-only editor applies every edit whenever possible. The
+    // recorded LIEF fallback applies fitting edits first and rebuilds only
+    // the remaining long names after verifying the intermediate image.
+    crate::pe_edit::patch(path, &bin, edits)?;
+    if edits.pe_backend != Some(crate::model::PeEditBackend::LiefRebuild) {
+        apply_name_edits(&mut expected, edits)?;
+        if edits.remove_pe_signature {
+            expected.signature = SignatureState::Absent;
+        }
+        return verify_pe(path, target, &expected, &exports, &iat);
+    }
     let mut short = edits.clone();
     short
         .imports
@@ -635,49 +642,46 @@ fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> {
                 .is_some_and(|o| n.len() <= o.len())
         })
         .cloned();
-    crate::pe_edit::patch(path, &bin, &short)?;
     apply_name_edits(&mut expected, &short)?;
     if edits.remove_pe_signature {
         expected.signature = SignatureState::Absent;
     }
     verify_pe(path, target, &expected, &exports, &iat)?;
-    if edits.pe_backend == Some(crate::model::PeEditBackend::LiefRebuild) {
-        let mut bin = parse_pe(path, target)?;
-        let mut long = edits.clone();
-        long.imports.retain(|e| e.new_name.len() > e.old_name.len());
-        if short.self_identity.is_some() {
-            long.self_identity = None;
-        }
-        for mut i in bin.imports() {
-            if let Some(e) = long
-                .imports
-                .iter()
-                .find(|e| e.kind == ImportKind::Normal && e.old_name == i.name())
-            {
-                i.set_name(&e.new_name);
-            }
-        }
-        if let Some(name) = &long.self_identity {
-            bin.export()
-                .ok_or_else(|| Error::new("missing PE export directory"))?
-                .set_name(name);
-        }
-        let config = pe::builder::Config {
-            imports: !long.imports.is_empty(),
-            exports: long.self_identity.is_some(),
-            resources: false,
-            relocations: false,
-            load_configuration: false,
-            tls: false,
-            debug: false,
-            ..Default::default()
-        };
-        let mut bytes = bin.write_to_bytes_with_config(config);
-        crate::pe_edit::checksum(&mut bytes)?;
-        fs::write(path, bytes).map_err(|e| binary_error(path, target, e.to_string()))?;
-        apply_name_edits(&mut expected, &long)?;
-        verify_pe(path, target, &expected, &exports, &iat)?;
+    let mut bin = parse_pe(path, target)?;
+    let mut long = edits.clone();
+    long.imports.retain(|e| e.new_name.len() > e.old_name.len());
+    if short.self_identity.is_some() {
+        long.self_identity = None;
     }
+    for mut i in bin.imports() {
+        if let Some(e) = long
+            .imports
+            .iter()
+            .find(|e| e.kind == ImportKind::Normal && e.old_name == i.name())
+        {
+            i.set_name(&e.new_name);
+        }
+    }
+    if let Some(name) = &long.self_identity {
+        bin.export()
+            .ok_or_else(|| Error::new("missing PE export directory"))?
+            .set_name(name);
+    }
+    let config = pe::builder::Config {
+        imports: !long.imports.is_empty(),
+        exports: long.self_identity.is_some(),
+        resources: false,
+        relocations: false,
+        load_configuration: false,
+        tls: false,
+        debug: false,
+        ..Default::default()
+    };
+    let mut bytes = bin.write_to_bytes_with_config(config);
+    crate::pe_edit::checksum(&mut bytes)?;
+    fs::write(path, bytes).map_err(|e| binary_error(path, target, e.to_string()))?;
+    apply_name_edits(&mut expected, &long)?;
+    verify_pe(path, target, &expected, &exports, &iat)?;
     Ok(())
 }
 

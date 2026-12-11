@@ -34,59 +34,105 @@ fn setup(root: &Path) -> Config {
 }
 
 #[test]
-fn fitting_and_long_import_renames_preserve_symbols_and_checksum() {
-    for backend in [PeEditBackend::InPlace, PeEditBackend::LiefRebuild] {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().canonicalize().unwrap();
-        let mut config = setup(&root);
-        if backend == PeEditBackend::InPlace {
-            config.seeds.push(Seed {
-                path: root.join("input/b-dependency.dll"),
-                role: None,
-                destination: Some("b.dll".into()),
-            });
-        } else {
-            config.rename.mode = RenameMode::Suffix;
-            config.rename.suffix = Some("-test".into());
-        }
-        let bundle = plan(&config).unwrap();
-        assert_eq!(bundle.files.len(), 3);
-        let entry = bundle
-            .files
-            .iter()
-            .find(|f| f.destination == "a.dll")
-            .unwrap();
-        assert_eq!(entry.edits.pe_backend, Some(backend));
-        apply(&bundle).unwrap();
-        assert!(check(&config).unwrap().success);
-        let a = config.output.join("a.dll");
-        let binary = lief::pe::Binary::parse(&a).unwrap();
-        assert_eq!(
-            binary.optional_header().checksum(),
-            binary.compute_checksum()
-        );
-        let before = LiefBackend.inspect(&entry.source, Target::WinX64).unwrap();
-        let after = LiefBackend.inspect(&a, Target::WinX64).unwrap();
-        assert_eq!(
-            before
-                .imports
-                .iter()
-                .map(|i| &i.symbols)
-                .collect::<Vec<_>>(),
-            after.imports.iter().map(|i| &i.symbols).collect::<Vec<_>>()
-        );
-        if backend == PeEditBackend::InPlace {
-            assert_eq!(
-                fs::metadata(&a).unwrap().len(),
-                fs::metadata(&entry.source).unwrap().len()
+fn fitting_names_preserve_file_size_and_import_symbols() {
+    edit_and_verify(PeEditBackend::InPlace);
+}
+
+#[test]
+fn long_names_append_one_read_only_section_and_preserve_other_bytes() {
+    edit_and_verify(PeEditBackend::AppendedSection);
+}
+
+#[test]
+fn long_names_use_read_only_padding_when_header_is_occupied() {
+    edit_and_verify(PeEditBackend::SectionPadding);
+}
+
+#[test]
+fn lief_rebuild_is_last_resort_when_both_placements_are_blocked() {
+    edit_and_verify(PeEditBackend::LiefRebuild);
+}
+
+fn edit_and_verify(backend: PeEditBackend) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = setup(&root);
+    if backend == PeEditBackend::InPlace {
+        config.seeds.push(Seed {
+            path: root.join("input/b-dependency.dll"),
+            role: None,
+            destination: Some("b.dll".into()),
+        });
+    } else {
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        if backend == PeEditBackend::SectionPadding || backend == PeEditBackend::LiefRebuild {
+            block_section_header(
+                &root.join("input/a.dll"),
+                backend == PeEditBackend::LiefRebuild,
             );
         }
-        // Execute only these committed, trusted test fixtures on matching hosts.
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        {
-            let result = std::process::Command::new("python").arg("-c").arg("import ctypes,sys; a=ctypes.WinDLL(sys.argv[1],winmode=0x1100); assert a.fixture_a()==42").arg(&a).current_dir(&root).status().unwrap();
-            assert!(result.success());
-        }
+    }
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files.len(), 3);
+    let entry = bundle
+        .files
+        .iter()
+        .find(|f| f.destination == "a.dll")
+        .unwrap();
+    assert_eq!(entry.edits.pe_backend, Some(backend));
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success);
+    let a = config.output.join("a.dll");
+    let binary = lief::pe::Binary::parse(&a).unwrap();
+    assert_eq!(
+        binary.optional_header().checksum(),
+        binary.compute_checksum()
+    );
+    let before = LiefBackend.inspect(&entry.source, Target::WinX64).unwrap();
+    let after = LiefBackend.inspect(&a, Target::WinX64).unwrap();
+    assert_eq!(
+        before
+            .imports
+            .iter()
+            .map(|i| &i.symbols)
+            .collect::<Vec<_>>(),
+        after.imports.iter().map(|i| &i.symbols).collect::<Vec<_>>()
+    );
+    if backend == PeEditBackend::InPlace || backend == PeEditBackend::SectionPadding {
+        assert_eq!(
+            fs::metadata(&a).unwrap().len(),
+            fs::metadata(&entry.source).unwrap().len()
+        );
+    }
+    if backend == PeEditBackend::AppendedSection || backend == PeEditBackend::SectionPadding {
+        assert_only_long_name_edits(&entry.source, &a, &entry.edits, backend);
+        let b = bundle
+            .files
+            .iter()
+            .find(|f| f.destination == "b-dependency-test.dll")
+            .unwrap();
+        let b_output = config.output.join(&b.destination);
+        assert_eq!(
+            LiefBackend
+                .inspect(&b_output, Target::WinX64)
+                .unwrap()
+                .self_identity
+                .as_deref(),
+            Some("b-dependency-test.dll")
+        );
+        assert_only_long_name_edits(
+            &b.source,
+            &b_output,
+            &b.edits,
+            PeEditBackend::AppendedSection,
+        );
+    }
+    // Execute only these committed, trusted test fixtures on matching hosts.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let result = std::process::Command::new("python").arg("-c").arg("import ctypes,sys; a=ctypes.WinDLL(sys.argv[1],winmode=0x1100); assert a.fixture_a()==42").arg(&a).current_dir(&root).status().unwrap();
+        assert!(result.success());
     }
 }
 
@@ -174,12 +220,30 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
     assert_eq!(delayed.symbols, ["fixture_b"]);
     config.rename.mode = RenameMode::Suffix;
     config.rename.suffix = Some("-test".into());
-    assert!(
-        plan(&config)
-            .unwrap_err()
-            .to_string()
-            .contains("delay import")
+    let long = plan(&config).unwrap();
+    apply(&long).unwrap();
+    let output = LiefBackend
+        .inspect(&config.output.join("a.dll"), Target::WinX64)
+        .unwrap();
+    let renamed = output
+        .imports
+        .iter()
+        .find(|i| i.kind == libferry::model::ImportKind::Delay)
+        .unwrap();
+    assert_eq!(renamed.name, "b-dependency-test.dll");
+    assert_eq!(renamed.symbols, delayed.symbols);
+    let entry = long
+        .files
+        .iter()
+        .find(|f| f.destination == "a.dll")
+        .unwrap();
+    assert_only_long_name_edits(
+        &a,
+        &config.output.join("a.dll"),
+        &entry.edits,
+        PeEditBackend::AppendedSection,
     );
+    config.output = root.join("short-bundle");
     config.rename.mode = RenameMode::None;
     config.seeds.push(Seed {
         path: root.join("input/b-dependency.dll"),
@@ -260,4 +324,276 @@ fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
     );
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success);
+}
+
+fn u16_at(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(bytes[offset..offset + 2].try_into().unwrap())
+}
+fn u32_at(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+}
+fn header_offsets(bytes: &[u8]) -> (usize, usize, usize, usize) {
+    let pe = u32_at(bytes, 0x3c) as usize;
+    let opt = pe + 24;
+    (
+        pe,
+        opt,
+        opt + u16_at(bytes, pe + 20) as usize,
+        u16_at(bytes, pe + 6) as usize,
+    )
+}
+
+// Occupy unused header bytes so a section header cannot be added safely.
+// Optionally occupy all read-only section padding to force the LIEF fallback.
+fn block_section_header(path: &Path, block_padding: bool) {
+    let mut bytes = fs::read(path).unwrap();
+    let (_, opt, table, count) = header_offsets(&bytes);
+    let header_end = table + count * 40;
+    let first_raw = (0..count)
+        .map(|i| u32_at(&bytes, table + i * 40 + 20) as usize)
+        .filter(|&n| n > 0)
+        .min()
+        .unwrap();
+    let limit = (u32_at(&bytes, opt + 60) as usize).min(first_raw);
+    assert!(limit >= header_end + 40);
+    bytes[header_end..limit].fill(0xff);
+    if block_padding {
+        for i in 0..count {
+            let at = table + i * 40;
+            let flags = u32_at(&bytes, at + 36);
+            let vs = u32_at(&bytes, at + 8) as usize;
+            let rs = u32_at(&bytes, at + 16) as usize;
+            let raw = u32_at(&bytes, at + 20) as usize;
+            if flags & 0xe2000040 == 0x40000040 && vs > 0 && rs > vs {
+                bytes[raw + vs..raw + rs].fill(0xff);
+            }
+        }
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+fn rva_offset(bytes: &[u8], rva: u32) -> usize {
+    let (_, _, table, count) = header_offsets(bytes);
+    for i in 0..count {
+        let at = table + i * 40;
+        let base = u32_at(bytes, at + 12);
+        let raw = u32_at(bytes, at + 20);
+        if let Some(delta) = rva.checked_sub(base)
+            && delta < u32_at(bytes, at + 16)
+        {
+            return (raw + delta) as usize;
+        }
+    }
+    panic!("RVA not mapped: {rva:#x}");
+}
+
+// Independently assert that *all* original bytes are preserved other than
+// the permitted header fields, name pointer fields and new zero-padding data.
+fn assert_only_long_name_edits(
+    source: &Path,
+    output: &Path,
+    edits: &libferry::model::Edits,
+    path: PeEditBackend,
+) {
+    use libferry::model::ImportKind;
+    let before = fs::read(source).unwrap();
+    let after = fs::read(output).unwrap();
+    let (pe, opt, table, count) = header_offsets(&before);
+    let (_, _, after_table, after_count) = header_offsets(&after);
+    assert_eq!(table, after_table);
+    let mut allowed = vec![false; before.len()];
+    let mut permit = |offset: usize, len: usize| allowed[offset..offset + len].fill(true);
+    permit(opt + 64, 4); // checksum
+    // SizeOfImage changes only when a new section is added.
+    let binary = lief::pe::Binary::parse(source).unwrap();
+    for edit in &edits.imports {
+        assert!(edit.new_name.len() > edit.old_name.len());
+        let field = match edit.kind {
+            ImportKind::Normal => {
+                let index = binary
+                    .imports()
+                    .position(|i| i.name() == edit.old_name)
+                    .unwrap();
+                rva_offset(&before, binary.import_dir().unwrap().rva()) + 20 * index + 12
+            }
+            ImportKind::Delay => {
+                let index = binary
+                    .delay_imports()
+                    .position(|i| i.name() == edit.old_name)
+                    .unwrap();
+                let dir = binary
+                    .data_directory_by_type(lief::pe::data_directory::Type::DELAY_IMPORT_DESCRIPTOR)
+                    .unwrap();
+                rva_offset(&before, dir.rva()) + 32 * index + 4
+            }
+            _ => panic!("unexpected import kind"),
+        };
+        let new = rva_offset(&after, u32_at(&after, field));
+        assert_eq!(
+            &after[new..new + edit.new_name.len()],
+            edit.new_name.as_bytes()
+        );
+        assert_eq!(after[new + edit.new_name.len()], 0);
+        permit(field, 4);
+    }
+    if let Some(identity) = &edits.self_identity {
+        let dir = binary.export_dir().unwrap();
+        let field = rva_offset(&before, dir.rva()) + 12;
+        let new = rva_offset(&after, u32_at(&after, field));
+        assert_eq!(&after[new..new + identity.len()], identity.as_bytes());
+        assert_eq!(after[new + identity.len()], 0);
+        permit(field, 4);
+    }
+    match path {
+        PeEditBackend::AppendedSection => {
+            assert_eq!(after_count, count + 1);
+            let new_header = table + 40 * count;
+            assert_eq!(&after[new_header..new_header + 8], b".dllname");
+            assert_eq!(u32_at(&after, new_header + 36), 0x40000040);
+            assert_eq!(u32_at(&after, new_header + 20) as usize, before.len());
+            assert_eq!(
+                after.len() - before.len(),
+                u32_at(&after, new_header + 16) as usize
+            );
+            let virtual_size = u32_at(&after, new_header + 8) as usize;
+            let payload = &after[before.len()..before.len() + virtual_size];
+            assert_eq!(payload.last(), Some(&0));
+            let actual: std::collections::BTreeSet<_> =
+                payload[..payload.len() - 1].split(|&b| b == 0).collect();
+            let expected: std::collections::BTreeSet<_> = edits
+                .imports
+                .iter()
+                .map(|e| e.new_name.as_bytes())
+                .chain(edits.self_identity.iter().map(|s| s.as_bytes()))
+                .collect();
+            assert_eq!(actual, expected);
+            assert!(after[before.len() + virtual_size..].iter().all(|&b| b == 0));
+            permit(opt + 56, 4); // SizeOfImage
+            permit(pe + 6, 2); // NumberOfSections
+            permit(opt + 8, 4); // SizeOfInitializedData
+            permit(new_header, 40);
+        }
+        PeEditBackend::SectionPadding => {
+            assert_eq!(after_count, count);
+            assert_eq!(before.len(), after.len());
+            let mut grew = false;
+            for i in 0..count {
+                let at = table + i * 40;
+                let old = u32_at(&before, at + 8) as usize;
+                let new = u32_at(&after, at + 8) as usize;
+                if new != old {
+                    let raw = u32_at(&before, at + 20) as usize;
+                    assert!(new > old);
+                    assert!(new <= u32_at(&before, at + 16) as usize);
+                    assert!(before[raw + old..raw + new].iter().all(|&b| b == 0));
+                    permit(at + 8, 4);
+                    permit(raw + old, new - old);
+                    grew = true;
+                }
+            }
+            assert!(grew);
+        }
+        _ => panic!("not a direct relocation path"),
+    }
+    for i in 0..before.len() {
+        assert!(
+            allowed[i] || before[i] == after[i],
+            "unrelated PE byte was changed at {i:#x}"
+        );
+    }
+}
+
+#[test]
+fn long_delay_name_uses_padding_and_refuses_when_no_direct_space_remains() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = setup(&root);
+    let source = root.join("input/a.dll");
+    with_delay_import(&source);
+    block_section_header(&source, false);
+    config.rename.mode = RenameMode::Suffix;
+    config.rename.suffix = Some("-test".into());
+    let bundle = plan(&config).unwrap();
+    let entry = bundle
+        .files
+        .iter()
+        .find(|f| f.destination == "a.dll")
+        .unwrap();
+    assert_eq!(entry.edits.pe_backend, Some(PeEditBackend::SectionPadding));
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success);
+    assert_only_long_name_edits(
+        &source,
+        &config.output.join("a.dll"),
+        &entry.edits,
+        PeEditBackend::SectionPadding,
+    );
+    config.output = root.join("no-space");
+    block_section_header(&source, true);
+    let error = plan(&config).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("longer delay imports are unsupported")
+    );
+    assert!(!config.output.exists());
+}
+
+#[test]
+fn overlay_stays_at_original_offset_and_blocks_new_section() {
+    use std::io::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = setup(&root);
+    let source = root.join("input/a.dll");
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&source)
+        .unwrap()
+        .write_all(b"fixture overlay bytes")
+        .unwrap();
+    config.rename.mode = RenameMode::Suffix;
+    config.rename.suffix = Some("-test".into());
+    let mut bundle = plan(&config).unwrap();
+    let entry = bundle
+        .files
+        .iter()
+        .find(|f| f.destination == "a.dll")
+        .unwrap();
+    assert_eq!(entry.edits.pe_backend, Some(PeEditBackend::SectionPadding));
+    // Apply must honor the planned method, not switch to the last-resort
+    // rebuild just because a caller changes the saved plan.
+    bundle
+        .files
+        .iter_mut()
+        .find(|f| f.destination == "a.dll")
+        .unwrap()
+        .edits
+        .pe_backend = Some(PeEditBackend::LiefRebuild);
+    assert!(
+        apply(&bundle)
+            .unwrap_err()
+            .to_string()
+            .contains("recorded PE edit backend")
+    );
+    assert!(!config.output.exists());
+    let bundle = plan(&config).unwrap();
+    let entry = bundle
+        .files
+        .iter()
+        .find(|f| f.destination == "a.dll")
+        .unwrap();
+    apply(&bundle).unwrap();
+    let output = config.output.join("a.dll");
+    assert_only_long_name_edits(
+        &source,
+        &output,
+        &entry.edits,
+        PeEditBackend::SectionPadding,
+    );
+    assert!(
+        fs::read(output)
+            .unwrap()
+            .ends_with(b"fixture overlay bytes")
+    );
 }

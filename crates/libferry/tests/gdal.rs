@@ -87,7 +87,7 @@ fn cached_gdal_closures_for_all_rids() {
         apply(&bundle).unwrap_or_else(|e| panic!("{rid} apply: {e}"));
         assert!(check(&config).unwrap().success);
         println!(
-            "{rid}: {} bundled, {} renamed, {} in-place, {} rebuild, {} signed",
+            "{rid}: {} bundled, {} renamed, {} in-place, {} appended section, {} padding, {} rebuild, {} signed",
             bundle.files.len(),
             bundle
                 .files
@@ -101,6 +101,16 @@ fn cached_gdal_closures_for_all_rids() {
                 .files
                 .iter()
                 .filter(|f| f.edits.pe_backend == Some(PeEditBackend::InPlace))
+                .count(),
+            bundle
+                .files
+                .iter()
+                .filter(|f| f.edits.pe_backend == Some(PeEditBackend::AppendedSection))
+                .count(),
+            bundle
+                .files
+                .iter()
+                .filter(|f| f.edits.pe_backend == Some(PeEditBackend::SectionPadding))
                 .count(),
             bundle
                 .files

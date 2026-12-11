@@ -12,8 +12,10 @@
   translates arguments and renders output. Public results contain actionable
   errors, warnings and metadata, not LIEF types.
 - EditingBackend: inspect, capability check, edit staged file. LIEF for all
-  formats; in-place PE editor for fitting names and supported LIEF rebuild
-  fallback. Fresh parsing verifies each write.
+  formats; PE name-only edits fit in place, append a single read-only
+  `.dllname` section, or use zero-filled read-only section padding;
+  supported LIEF rebuilding is the last resort. The actual path is
+  recorded per file. Fresh parsing verifies each write.
 - SigningBackend: ad-hoc sign and verify Mach-O; apple-codesign only in v1.
   Keep these two traits; no additional provider/registry infrastructure.
 

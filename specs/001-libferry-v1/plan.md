@@ -167,9 +167,12 @@ remain test gates, not reasons to expand architecture.
 
 EditingBackend inspects normalized metadata, checks capability, applies
 requested edits to staged files. LIEF implements all formats; PE uses
-in-place name edits that fit, otherwise LIEF rebuild fallback if supported.
-Test both paths on Windows. Retain imported symbols and unrelated metadata;
-verify normal/delay-import and export identity changes, checksum where needed.
+in-place name edits that fit; for longer names append a small read-only
+`.dllname` section or use zero-filled padding of a read-only data section
+when appending is blocked. Only then fall back to LIEF rebuilding if
+supported. Test all edit paths on Windows. Retain imported symbols and
+unrelated metadata; verify normal/delay-import and export identity changes,
+checksum where needed.
 Signed PE copied byte-identically or edited only with explicitly recorded
 signature-loss consent; never leave stale certificate state. No Authenticode
 re-signing. If a requested edit cannot be verified, fail.

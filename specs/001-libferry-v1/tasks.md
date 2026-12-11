@@ -66,11 +66,11 @@ references, library identity and version records, then load moved bundle.
 
 **Independent Test**: Foreign-host PE and Mach-O plan/apply/check; choose
 matching architecture from fat Mach-O input, sign thin output; matching
-native loads (PE Windows both editor paths). Cached GDAL tests run if present.
+native loads (PE Windows all editor paths). Cached GDAL tests run if present.
 
 ### Tests first
 
-- [x] T024 [P] [US3] Write failing crates/libferry/tests/pe.rs cases for normal/delay imports and export identity, case-insensitive matching, system/VC redist, short/long name edits, symbol/checksum preservation, signed-input refusal/consent and cross-host preparation; Windows native LoadLibrary for both edit paths.
+- [x] T024 [P] [US3] Write failing crates/libferry/tests/pe.rs cases for normal/delay imports and export identity, case-insensitive matching, system/VC redist, short/long name edits, symbol/checksum preservation, signed-input refusal/consent and cross-host preparation; Windows native LoadLibrary for all edit paths.
 - [x] T025 [P] [US3] Write failing crates/libferry/tests/macho.rs cases for loader/executable/rpath context, selected slice of fat inputs and mismatch, weak warning, install-name rename, ad-hoc verify and unsigned/invalid checks; native selected-arch load.
 - [x] T026 [P] [US3] Add crates/libferry/tests/gdal.rs integration tests reading cached 3.13.3.580 NuGet runtime directories for five RIDs, focused actual metadata/edit/check including signed PE refusal/consent when signed fixture available; emit clear skip if packages absent and run GDAL tests with --nocapture; never modify cache.
 
@@ -78,7 +78,7 @@ native loads (PE Windows both editor paths). Cached GDAL tests run if present.
 
 - [x] T027 [P] [US3] Vendor Windows/macOS policies in crates/libferry/data/policies/{windows,macos}.toml, including API-set/KnownDLL/UCRT/VC redist and system path rules; update crates/libferry/src/config.rs and source/revision/hash/license in docs/policies.md (FR-004).
 - [x] T028 [P] [US3] Extend crates/libferry/src/backend.rs LIEF inspection and Mach-O edit/thin extraction support; verify PE normal/delay imports/export identity support and record safe supported fallback, preserve metadata and selected architecture (FR-008/009/012).
-- [x] T029 [US3] Implement fitting PE import renamer in crates/libferry/src/pe_edit.rs and supported LIEF rebuild fallback in crates/libferry/src/backend.rs; enforce signature-loss consent, preserve symbols/checksum and reject unsupported edits (FR-009/012).
+- [x] T029 [US3] Implement fitting PE name edits, append a small read-only name section or use read-only section padding for longer names in crates/libferry/src/pe_edit.rs, with last-resort supported LIEF rebuild in crates/libferry/src/backend.rs; enforce signature-loss consent, preserve symbols/checksum and reject unsupported edits (FR-009/012).
 - [x] T030 [P] [US3] Implement PE and Mach-O target resolvers in crates/libferry/src/resolve/{pe,macho}.rs with explicit loader rules, case/arch semantics, target paths, weak warnings and no ambient host lookup (FR-003/008/009/014).
 - [x] T031 [P] [US3] Implement apple-codesign only in crates/libferry/src/sign.rs; ad-hoc sign modified/unsigned Mach-O and verify resulting signature on any host (FR-010).
 - [x] T032 [US3] Integrate format dispatch, per-target rename/ID/path decisions, planned PE backend and sign actions in crates/libferry/src/{resolve,plan,apply,check}.rs; verify edits/architecture/signatures and standalone PE/Mach-O check; add redist and signature consent args in crates/libferry-cli/src/main.rs (FR-001/005/006/008–014/017).
