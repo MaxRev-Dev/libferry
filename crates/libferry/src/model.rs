@@ -486,16 +486,47 @@ pub struct Diagnostic {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "CheckReportWire", into = "CheckReportWire")]
 pub struct CheckReport {
-    pub success: bool,
     pub findings: Vec<Diagnostic>,
 }
 
 impl CheckReport {
     pub fn new(findings: Vec<Diagnostic>) -> Self {
-        let success = findings.iter().all(|f| f.severity != Severity::Error);
-        Self { success, findings }
+        Self { findings }
+    }
+
+    pub fn success(&self) -> bool {
+        self.findings.iter().all(|f| f.severity != Severity::Error)
+    }
+}
+
+// Keep the JSON report contract while deriving success from the findings.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckReportWire {
+    success: bool,
+    findings: Vec<Diagnostic>,
+}
+
+impl From<CheckReport> for CheckReportWire {
+    fn from(report: CheckReport) -> Self {
+        Self {
+            success: report.success(),
+            findings: report.findings,
+        }
+    }
+}
+
+impl TryFrom<CheckReportWire> for CheckReport {
+    type Error = &'static str;
+
+    fn try_from(wire: CheckReportWire) -> std::result::Result<Self, Self::Error> {
+        let report = Self::new(wire.findings);
+        if report.success() != wire.success {
+            return Err("check report success disagrees with findings");
+        }
+        Ok(report)
     }
 }
 

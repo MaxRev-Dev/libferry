@@ -438,13 +438,16 @@ fn structured_diagnostics_round_trip_and_findings_determine_success() {
         dependency: Some("liboptional.dylib".into()),
         attempted_paths: vec![base().join("liboptional.dylib")],
     };
-    assert!(CheckReport::new(vec![warning.clone()]).success);
+    assert!(CheckReport::new(vec![warning.clone()]).success());
     let error = Error::new("required dependency missing");
     let json = serde_json::to_string(&error).unwrap();
     assert_eq!(serde_json::from_str::<Error>(&json).unwrap(), error);
     let report = CheckReport::new(vec![warning, error.0]);
-    assert!(!report.success);
+    assert!(!report.success());
     let mut json = serde_json::to_value(&report).unwrap();
+    let mut contradictory = json.clone();
+    contradictory["success"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<CheckReport>(contradictory).is_err());
     json["findings"][0]["unknown"] = serde_json::json!(1);
     assert!(serde_json::from_value::<CheckReport>(json).is_err());
 }

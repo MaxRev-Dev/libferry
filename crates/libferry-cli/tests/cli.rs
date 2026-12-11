@@ -66,7 +66,14 @@ fn cli_workflow_is_deterministic_and_standalone() {
         .status
         .success()
     );
-    success(&["apply", "--plan-file", s(&p1)]);
+    let mut saved = libferry::Plan::from_json(&fs::read_to_string(&p1).unwrap()).unwrap();
+    let mut warning = libferry::Error::new("planned warning for test").0;
+    warning.severity = libferry::model::Severity::Warning;
+    saved.warnings.push(warning);
+    fs::write(&p1, saved.to_json().unwrap()).unwrap();
+    let result = invoke(&["apply", "--plan-file", s(&p1)]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("warning: planned warning for test"));
     assert!(!invoke(&["apply", "--plan-file", s(&p1)]).status.success());
     let moved = root.join("moved");
     fs::rename(&bundle, &moved).unwrap();
@@ -91,6 +98,13 @@ fn cli_workflow_is_deterministic_and_standalone() {
     ]);
     assert!(!result.status.success(), "{result:?}");
     assert!(String::from_utf8_lossy(&result.stdout).contains("libb.so.1"));
+    let result = invoke(&["check", "--target", "linux-arm64", "--output", s(&moved)]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("error: "), "{stderr}");
+    assert!(
+        stderr.contains("Bundle check failed: 1 errors, 0 warnings"),
+        "{stderr}"
+    );
 }
 
 #[test]

@@ -50,7 +50,7 @@ fn relocate(config: &mut Config) {
     config.output = moved;
     config.search_roots.clear();
     config.redist_roots.clear();
-    assert!(check(config).unwrap().success);
+    assert!(check(config).unwrap().success());
 }
 
 #[test]
@@ -270,25 +270,25 @@ destination = "package/share/nested/resource.db"
     );
     fs::remove_dir_all(input).unwrap();
     assert!(
-        check(&config).unwrap().success,
+        check(&config).unwrap().success(),
         "check must not read original data"
     );
     let resource = config.output.join("package/share/nested/resource.db");
     fs::remove_file(&resource).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::copy(fixture(target).join("liba.so"), &resource).unwrap();
     assert!(
-        !check(&config).unwrap().success,
+        !check(&config).unwrap().success(),
         "native file is not a data extra"
     );
     fs::write(resource, bytes).unwrap();
     let plugin = config.output.join("package/plugins/liba.so");
     let plugin_bytes = fs::read(&plugin).unwrap();
     fs::remove_file(&plugin).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::write(plugin, plugin_bytes).unwrap();
     fs::remove_file(config.output.join("package/native/libb-file.so.1")).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
 }
 
 #[test]
@@ -422,9 +422,9 @@ fn appimage_overlay_and_override_apply_to_plan_and_check() {
     assert!(p.files.iter().flat_map(|f| &f.imports).any(|i| i.name == "libGL.so.1" &&
         matches!(&i.resolution, DependencyResolution::System { rule } if rule == "appimage-overlay:libGL.so.1")));
     apply(&p).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     config.policy.include.push("libGL.so.1".into());
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     config.output = root.join("with-inclusion");
     assert_eq!(
         plan(&config).unwrap_err().0.dependency.as_deref(),
@@ -448,12 +448,12 @@ fn check_rejects_out_of_bundle_lookup_and_symlink_members() {
     binary.remove_dynamic_entries_by_tag(Tag::RUNPATH);
     binary.add_dynamic_entry(&RunPath::new("$ORIGIN/../../../outside"));
     binary.write(&executable);
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::write(executable, original).unwrap();
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(fixture(Target::LinuxArm64), config.output.join("outside"))
             .unwrap();
-        assert!(!check(&config).unwrap().success);
+        assert!(!check(&config).unwrap().success());
     }
 }

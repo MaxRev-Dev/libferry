@@ -38,7 +38,7 @@ fn fat_input_selects_only_requested_arch_and_signs_renamed_closure() {
                 .all(|f| f.sign && f.edits.select_slice == Some(target.architecture()))
         );
         apply(&bundle).unwrap();
-        assert!(check(&config).unwrap().success);
+        assert!(check(&config).unwrap().success());
         for file in &bundle.files {
             let path = config.output.join(&file.destination);
             let metadata = LiefBackend.inspect(&path, target).unwrap();
@@ -62,7 +62,7 @@ fn fat_input_selects_only_requested_arch_and_signs_renamed_closure() {
         let mut bytes = fs::read(&victim).unwrap();
         bytes[24] ^= 1;
         fs::write(victim, bytes).unwrap();
-        assert!(!check(&config).unwrap().success);
+        assert!(!check(&config).unwrap().success());
     }
 }
 
@@ -157,7 +157,7 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     }));
     apply(&bundle).unwrap();
     let report = check(&config).unwrap();
-    assert!(report.success);
+    assert!(report.success());
     assert_eq!(report.findings.len(), 1);
     let metadata = LiefBackend
         .inspect(&config.output.join("liba.dylib"), Target::OsxArm64)
@@ -226,7 +226,7 @@ fn standalone_check_rejects_unsigned_macho() {
         &root,
     )
     .unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
 }
 
 #[test]
@@ -290,6 +290,6 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
             && warning.message.contains(&reason)
     }));
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     assert_eq!(fs::read(source).unwrap(), invalid);
 }

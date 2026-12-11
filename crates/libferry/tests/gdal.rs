@@ -105,7 +105,7 @@ fn cached_gdal_closures_for_all_rids() {
         let bundle = plan(&config).unwrap_or_else(|e| panic!("{rid} plan: {e}"));
         assert!(bundle.files.len() > 20);
         apply(&bundle).unwrap_or_else(|e| panic!("{rid} apply: {e}"));
-        assert!(check(&config).unwrap().success);
+        assert!(check(&config).unwrap().success());
         let renamed = bundle
             .files
             .iter()
@@ -209,7 +209,7 @@ fn cached_signed_pe_is_copied_unchanged_or_requires_consent() {
         std::fs::read(config.output.join("vendor.dll")).unwrap(),
         original_bytes
     );
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     config.seeds[0].path = source.clone();
     config.output = root.join("consented");
     config.seeds[0].destination = Some("vc-test.dll".into());

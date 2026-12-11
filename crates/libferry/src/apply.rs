@@ -257,7 +257,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
     let mut staged_config = plan.config.clone();
     staged_config.output = staging.path().to_path_buf();
     let report = check(&staged_config).map_err(|e| output_relative(e, staging.path()))?;
-    if !report.success {
+    if !report.success() {
         let errors = report
             .findings
             .into_iter()

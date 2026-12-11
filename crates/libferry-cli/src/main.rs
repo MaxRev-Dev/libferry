@@ -6,7 +6,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use libferry::config::{ConfigPatch, Preset, RenameMode, RenamePatch, Seed};
-use libferry::model::Diagnostic;
+use libferry::model::{Diagnostic, Severity};
 use libferry::{Config, Error, Plan, Result, Target, apply, check, plan};
 
 #[derive(Parser)]
@@ -145,7 +145,11 @@ fn configuration(
 }
 
 fn finding(diagnostic: Diagnostic) {
-    eprintln!("{}", Error(diagnostic));
+    let label = match diagnostic.severity {
+        Severity::Warning => "warning",
+        Severity::Error => "error",
+    };
+    eprintln!("{label}: {}", Error(diagnostic));
 }
 
 fn read_plan(path: &Path) -> Result<Plan> {
@@ -244,6 +248,9 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
         }
         Commands::Apply { plan_file } => {
             let plan = read_plan(&plan_file).map_err(operation)?;
+            for warning in &plan.warnings {
+                finding(warning.clone());
+            }
             apply(&plan).map_err(operation)?;
             println!(
                 "Staged and verified {} files in {}",
@@ -256,19 +263,28 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             let config = configuration(settings, Vec::new(), Vec::new(), None, Vec::new(), false)
                 .map_err(config_error)?;
             let report = check(&config).map_err(operation)?;
+            let success = report.success();
             if json {
                 let text = serde_json::to_string_pretty(&report)
                     .map_err(|e| operation(Error::new(format!("render check report: {e}"))))?;
                 println!("{text}");
             } else {
+                let errors = report
+                    .findings
+                    .iter()
+                    .filter(|f| f.severity == Severity::Error)
+                    .count();
+                let warnings = report.findings.len() - errors;
                 for item in report.findings {
                     finding(item);
                 }
-                if report.success {
+                if success {
                     println!("Bundle check passed: {}", config.output.display());
+                } else {
+                    eprintln!("Bundle check failed: {errors} errors, {warnings} warnings");
                 }
             }
-            Ok(if report.success {
+            Ok(if success {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE

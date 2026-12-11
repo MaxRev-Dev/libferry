@@ -155,13 +155,13 @@ fn deterministic_closure_relocates_and_check_detects_missing_and_leaked_members(
     let moved = ws.root.join("moved");
     fs::rename(&ws.config.output, &moved).unwrap();
     let config = ws.standalone(moved.clone());
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     fs::copy(moved.join("libc-fixture.so.1"), moved.join("libc.so.6")).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::remove_file(moved.join("libc.so.6")).unwrap();
     fs::remove_file(moved.join("libc-fixture.so.1")).unwrap();
     let report = check(&config).unwrap();
-    assert!(!report.success);
+    assert!(!report.success());
     assert!(
         report
             .findings
@@ -267,7 +267,7 @@ fn cycle_and_alias_resolve_one_canonical_file() {
     assert!(
         check(&ws.standalone(ws.config.output.clone()))
             .unwrap()
-            .success
+            .success()
     );
 }
 
@@ -403,15 +403,15 @@ fn standalone_rejects_floor_malformed_empty_and_nonrelative_paths() {
     apply(&plan(&ws.config).unwrap()).unwrap();
     let mut config = ws.standalone(ws.config.output.clone());
     config.policy.glibc_floor = "2.16".into();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     config.policy.glibc_floor = "2.35".into();
     set_paths(&config.output.join("liba.so"), false, "/build-only");
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::write(config.output.join("liba.so"), b"not ELF").unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
     fs::remove_dir_all(&config.output).unwrap();
     fs::create_dir(&config.output).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
 }
 
 #[test]
@@ -543,7 +543,7 @@ fn path_containing_needed_is_resolved_only_via_declared_target_context() {
     assert!(
         check(&ws.standalone(ws.config.output.clone()))
             .unwrap()
-            .success
+            .success()
     );
 }
 
@@ -577,7 +577,7 @@ fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
     }
     let bundle = plan(&ws.config).unwrap();
     apply(&bundle).unwrap();
-    assert!(check(&ws.config).unwrap().success);
+    assert!(check(&ws.config).unwrap().success());
     for (path, _) in &snapshot {
         assert!(fs::metadata(path).unwrap().permissions().readonly());
     }
@@ -623,7 +623,7 @@ fn checking_unparseable_members_reports_inspection_error_not_empty_bundle() {
     fs::create_dir(&ws.config.output).unwrap();
     fs::write(ws.config.output.join("broken.so"), b"not an ELF file").unwrap();
     let report = check(&ws.config).unwrap();
-    assert!(!report.success);
+    assert!(!report.success());
     assert_eq!(report.findings.len(), 1, "{report:?}");
     assert!(
         report.findings[0]

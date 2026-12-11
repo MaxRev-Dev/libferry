@@ -123,7 +123,7 @@ impl Workspace {
         apply(&Plan::from_json(&json).unwrap()).unwrap();
         let moved = self.root.join("moved");
         fs::rename(&p.output_root, &moved).unwrap();
-        assert!(check(&self.standalone(moved.clone())).unwrap().success);
+        assert!(check(&self.standalone(moved.clone())).unwrap().success());
         assert_eq!(fs::read_dir(&moved).unwrap().count(), 3);
         for (i, old) in original.iter().enumerate() {
             let path = moved.join(destinations[i]);
@@ -276,7 +276,7 @@ fn rename_converges_alias_references_to_one_versioned_library() {
             .count(),
         1
     );
-    assert!(check(&ws.standalone(p.output_root)).unwrap().success);
+    assert!(check(&ws.standalone(p.output_root)).unwrap().success());
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn standalone_check_rejects_missing_soname_and_stale_version_dependency() {
     bin.remove_dynamic_entries_by_tag(Tag::SONAME);
     bin.write(&b);
     let report = check(&config).unwrap();
-    assert!(!report.success, "library must retain its identity");
+    assert!(!report.success(), "library must retain its identity");
     fs::write(b, saved).unwrap();
     let a = config.output.join("liba.so");
     let mut bin = elf::Binary::parse(&a).unwrap();
@@ -301,7 +301,7 @@ fn standalone_check_rejects_missing_soname_and_stale_version_dependency() {
     }
     bin.write(&a);
     let report = check(&config).unwrap();
-    assert!(!report.success);
+    assert!(!report.success());
     assert!(
         report
             .findings
@@ -333,7 +333,7 @@ fn trusted_renamed_fixture_loads_after_relocation_on_matching_linux() {
         let moved = ws.root.join("moved");
         fs::rename(&ws.config.output, &moved).unwrap();
         fs::remove_dir_all(&ws.input).unwrap();
-        assert!(check(&ws.standalone(moved.clone())).unwrap().success);
+        assert!(check(&ws.standalone(moved.clone())).unwrap().success());
         let output = Command::new(moved.join("fixture"))
             .current_dir(&ws.root)
             .env_remove("LD_LIBRARY_PATH")

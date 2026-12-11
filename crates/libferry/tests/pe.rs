@@ -94,7 +94,7 @@ fn edit_and_verify(backend: PeEditBackend) {
         }
     }
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     let a = config.output.join("a.dll");
     let binary = lief::pe::Binary::parse(&a).unwrap();
     assert_eq!(
@@ -160,7 +160,7 @@ fn windows_matching_is_case_insensitive_and_requires_vc_runtime() {
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files.len(), 3);
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     assert!(
         config
             .policy
@@ -276,7 +276,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
     assert_eq!(after.name, "b.dll");
     assert_eq!(after.symbols, delayed.symbols);
     fs::remove_file(config.output.join("b.dll")).unwrap();
-    assert!(!check(&config).unwrap().success);
+    assert!(!check(&config).unwrap().success());
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
             .any(|f| f.destination == "vcruntime140.dll")
     );
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> u16 {
@@ -534,7 +534,7 @@ fn long_delay_name_uses_padding_and_refuses_when_no_direct_space_remains() {
         .unwrap();
     assert_eq!(entry.edits.pe_backend, Some(PeEditBackend::SectionPadding));
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     assert_only_long_name_edits(
         &source,
         &config.output.join("a.dll"),
@@ -660,10 +660,10 @@ fn forwarder_only_dependencies_are_required_by_plan_and_check() {
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files.len(), 3);
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
     fs::remove_file(config.output.join("c-dependency.dll")).unwrap();
     let report = check(&config).unwrap();
-    assert!(!report.success);
+    assert!(!report.success());
     assert!(
         report
             .findings
@@ -720,7 +720,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
         let mut expected = expected;
         expected.sort();
         assert_eq!(actual, expected);
-        assert!(check(&config).unwrap().success);
+        assert!(check(&config).unwrap().success());
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
             // A imports B's fixture_b, forwarded to C's fixture_c (40).
@@ -755,7 +755,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
                 .unwrap();
         }
         let report = check(&config).unwrap();
-        assert!(!report.success);
+        assert!(!report.success());
         assert!(
             report
                 .findings
@@ -786,7 +786,7 @@ fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
             fs::read(config.output.join("vendor.dll")).unwrap(),
             original
         );
-        assert!(check(&config).unwrap().success);
+        assert!(check(&config).unwrap().success());
     }
 }
 
@@ -825,5 +825,5 @@ fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
             .any(|f| f.destination == "api-client.dll")
     );
     apply(&bundle).unwrap();
-    assert!(check(&config).unwrap().success);
+    assert!(check(&config).unwrap().success());
 }
