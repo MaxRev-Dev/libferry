@@ -3,7 +3,6 @@ id = "windows"
 hard = [
     "api-ms-win-*.dll",
     "ext-ms-*.dll",
-    "api-*.dll",
     "ucrtbase.dll",
     "kernel32.dll",
     "kernelbase.dll",

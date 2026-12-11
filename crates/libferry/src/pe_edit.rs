@@ -118,6 +118,9 @@ fn forward_module(name: &str) -> Result<&str> {
 // Return editable forwarder strings from their EAT entries. A forwarder
 // must remain within the export data-directory RVA range after relocation.
 fn forwarder_edits(bytes: &[u8], binary: &pe::Binary, edits: &Edits) -> Result<Vec<NameEdit>> {
+    if !edits.imports.iter().any(|e| e.kind == ImportKind::Forward) {
+        return Ok(Vec::new());
+    }
     let Some(export) = binary.export() else {
         return Ok(Vec::new());
     };
@@ -496,7 +499,9 @@ fn pad_names(
                 continue;
             }
             let offset = section.raw as usize + start as usize;
-            if !bytes[offset..offset + length as usize]
+            let previous_end =
+                section.raw as usize + section.virtual_size as usize + used[index] as usize;
+            if !bytes[previous_end..offset + length as usize]
                 .iter()
                 .all(|b| *b == 0)
             {
@@ -534,6 +539,9 @@ fn relocate_export(
     let dir = binary.export_dir().ok_or_else(malformed)?;
     let export = binary.export().ok_or_else(malformed)?;
     let size = dir.size() as usize;
+    if size < 40 {
+        return Err(malformed());
+    }
     let old_start = dir.rva();
     let old_end = old_start.checked_add(dir.size()).ok_or_else(malformed)?;
     // Ordinary long-name edits have already updated the original Name
@@ -572,6 +580,9 @@ fn relocate_export(
         for index in 0..count as usize {
             let old_field = start + 4 * index;
             let field = if (original_offset..original_offset + size).contains(&old_field) {
+                if old_field + 4 > original_offset + size {
+                    return Err(malformed());
+                }
                 offset + old_field - original_offset
             } else {
                 old_field
@@ -605,6 +616,12 @@ fn relocate_export(
     Ok(())
 }
 
+pub(crate) fn has_certificate(binary: &pe::Binary) -> bool {
+    binary
+        .cert_dir()
+        .is_some_and(|d| d.size() != 0 || d.rva() != 0)
+}
+
 fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()> {
     if edits.select_slice.is_some()
         || edits.lookup_paths.is_some()
@@ -612,9 +629,7 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
     {
         return Err(Error::new("non-PE edit requested"));
     }
-    let signed = binary
-        .cert_dir()
-        .is_some_and(|d| d.size() != 0 || d.rva() != 0);
+    let signed = has_certificate(binary);
     let identity = binary.export().map(|e| e.name());
     if edits.imports.is_empty() && edits.self_identity.is_none() && !edits.remove_pe_signature {
         return Ok(());

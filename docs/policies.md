@@ -37,8 +37,9 @@ Derived from delvewheel 1.13.4's published
 `delvewheel/_dll_list.py` (SHA-256
 `6c7267dfac717c56f35925d6b338e5800b5ca4c1ba593066b08a986f93f41c2f`).
 The x64 common Windows system list is a soft exclusion; hard exclusions
-include API sets, KnownDLLs/common core loader components and UCRT. VC
-redistributable patterns are removed from soft exclusions and kept from
+include API sets, KnownDLLs/common core loader components and UCRT. API-set
+hard exclusions use the `api-ms-win-*.dll` and `ext-ms-*.dll` prefixes, not
+all DLL names starting with `api-`. VC redistributable patterns are removed from soft exclusions and kept from
 renaming. Do not adopt Python-specific or optional-import exceptions.
 Explicit roots (including VC redist roots) supply non-system DLLs.
 [MIT notice](../crates/libferry/data/policies/DELVEWHEEL-LICENSE) (original source

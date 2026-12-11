@@ -1,5 +1,6 @@
 //! Static dyld lookup: explicit loader/executable context and accumulated rpaths.
 
+use super::push_unique;
 use crate::{
     Config,
     model::{BinaryMetadata, Error, Result},
@@ -50,13 +51,6 @@ fn expand(
     Err(Error::new(format!(
         "unsupported Mach-O lookup path {name:?}"
     )))
-}
-
-fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
-    let path = path.canonicalize().unwrap_or(path);
-    if !paths.contains(&path) {
-        paths.push(path);
-    }
 }
 
 pub(super) fn inherited_paths(

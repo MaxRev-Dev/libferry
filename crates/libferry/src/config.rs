@@ -410,11 +410,7 @@ impl Config {
         for extra in &self.extras {
             require_absolute(&extra.source, "extra source")?;
             validate_relative_path(&extra.destination, false)?;
-            let key = if self.target == Target::WinX64 || cfg!(any(windows, target_os = "macos")) {
-                extra.destination.to_lowercase()
-            } else {
-                extra.destination.clone()
-            };
+            let key = self.target.destination_key(&extra.destination);
             if !extra_destinations.insert(key) {
                 return Err(Error::new(format!(
                     "conflicting extra destination {}",
@@ -462,13 +458,7 @@ impl Config {
                 )));
             }
         }
-        let normalize_name = |s: &str| {
-            if self.target == Target::WinX64 {
-                s.to_lowercase()
-            } else {
-                s.to_owned()
-            }
-        };
+        let normalize_name = |s: &str| crate::model::case_key(s, self.target == Target::WinX64);
         let excluded: BTreeSet<_> = self
             .policy
             .exclude
@@ -523,11 +513,7 @@ impl Config {
             if prefix.starts_with("//") != path.starts_with("//")
                 || prefix_parts.len() > path_parts.len()
                 || !prefix_parts.iter().zip(&path_parts).all(|(a, b)| {
-                    if windows {
-                        a.to_lowercase() == b.to_lowercase()
-                    } else {
-                        a == b
-                    }
+                    crate::model::case_key(a, windows) == crate::model::case_key(b, windows)
                 })
             {
                 continue;

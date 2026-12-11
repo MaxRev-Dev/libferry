@@ -345,3 +345,19 @@ fn trusted_renamed_fixture_loads_after_relocation_on_matching_linux() {
         assert!(String::from_utf8_lossy(&output.stdout).contains("libferry fixture"));
     }
 }
+
+#[test]
+fn renamed_elf_version_definition_base_matches_new_soname() {
+    let ws = Workspace::new(Target::LinuxArm64, RenameMode::Suffix);
+    apply(&plan(&ws.config).unwrap()).unwrap();
+    let bin = elf::Binary::parse(ws.config.output.join("libc-fixture-maxrev.so.1")).unwrap();
+    let base = bin
+        .symbols_version_definition()
+        .find(|r| r.flags() & 1 != 0)
+        .unwrap();
+    assert_eq!(base.hash(), 0x00b63521);
+    assert_eq!(
+        base.auxiliary_symbols().next().unwrap().name(),
+        "libc-fixture-maxrev.so.1"
+    );
+}

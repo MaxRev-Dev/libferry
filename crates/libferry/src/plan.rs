@@ -285,13 +285,6 @@ pub fn plan(config: &Config) -> Result<Plan> {
             Ok,
         )?;
         validate_relative_path(&destination, false)?;
-        if config.target.format() == BinaryFormat::Pe
-            && parent_dir(&destination) != config.layout.library_dir
-        {
-            return Err(Error::new(
-                "PE native destinations must share one flat loading directory",
-            ));
-        }
         if let Some(previous) = public_names.insert(source, (destination.clone(), role))
             && previous != (destination.clone(), role)
         {

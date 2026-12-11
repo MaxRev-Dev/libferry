@@ -141,14 +141,18 @@ ids = ["linux-gnu"]
 
 - ELF targets are glibc only (default minimum 2.35); no host library lookup.
   Paths use explicit mappings and `$ORIGIN` rather than guessing distribution
-  values for `$LIB` or `$PLATFORM`. See [policy provenance](policies.md).
+  values for `$LIB` or `$PLATFORM`. GLIBCXX, CXXABI, GCC and other non-GLIBC
+  runtime version compatibility remains the caller's responsibility.
+  See [policy provenance](policies.md).
 - PE uses case-insensitive names and a flat loading directory. VC runtime
-  DLLs come from explicit roots. Fitting import, delay-import and export
-  identity names are patched in place; longer names use a single read-only
-  `.dllname` section or existing read-only section padding, then a supported
-  LIEF rebuild as the last resort. Longer delay imports require direct
-  placement (not a rebuild). Bound tables, old-style VA/bound delay imports,
-  managed PE, path-based DLL imports and non-ASCII edited PE names are
+  DLLs come from explicit roots. Forwarded exports are required dependencies,
+  including ordinal forwards; the same system policy applies to them.
+  Fitting import, delay-import, forwarder and renamed export identity names
+  are patched in place; longer names use a single read-only `.dllname`
+  section or existing read-only section padding, then a supported LIEF
+  rebuild as the last resort. Longer delay imports and forwarders require
+  direct placement (not a rebuild). Bound tables, old-style VA/bound delay
+  imports, managed PE, path-based DLL imports and non-ASCII edited PE names are
   unsupported. Signed edits require `--allow-pe-signature-loss`; unchanged
   signed PE files are copied byte-identically. There is no Authenticode
   re-signing.
@@ -158,10 +162,17 @@ ids = ["linux-gnu"]
   loaded file's directory. The default style uses `@loader_path`; optional
   layout `macho_identity_style = "rpath"` uses `@rpath` and relative
   LC_RPATH. Absent weak imports warn. Edits/signing need sufficient
-  load-command space (use padded inputs). Modified or unsigned images are
-  ad-hoc signed and verified via apple-codesign, not native utilities.
+  load-command space (use padded inputs). Modified, unsigned or invalidly
+  signed images are ad-hoc signed and verified via apple-codesign, not
+  native utilities.
   This checks embedded CodeDirectory integrity, not Developer-ID trust,
   notarization or whole-app resource sealing.
+- Destination collision checks follow the target: Windows and macOS names
+  are case-insensitive; Linux names are case-sensitive. The staging
+  filesystem must still support the chosen distinct filenames.
+- Bundle publication uses an atomic no-replace rename on Linux and macOS.
+  On Windows, the final existing-output check and directory rename are
+  separate operations; do not concurrently create the same output path.
 - Dynamic runtime-generated loader names cannot be discovered statically;
   supply those entry/plugin seeds explicitly. Native loading is a separate
   test of trusted binaries; standalone check is not proof of runtime behavior.

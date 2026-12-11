@@ -552,3 +552,40 @@ fn backend_reports_read_only_write_error_before_metadata_verification() {
     assert!(error.to_string().contains("write ELF"), "{error}");
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
+
+#[test]
+fn checking_unparseable_members_reports_inspection_error_not_empty_bundle() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    fs::create_dir(&ws.config.output).unwrap();
+    fs::write(ws.config.output.join("broken.so"), b"not an ELF file").unwrap();
+    let report = check(&ws.config).unwrap();
+    assert!(!report.success);
+    assert_eq!(report.findings.len(), 1, "{report:?}");
+    assert!(
+        report.findings[0]
+            .binary
+            .as_ref()
+            .unwrap()
+            .ends_with("broken.so")
+    );
+}
+
+#[test]
+fn elf_musl_detection_does_not_reject_unrelated_names() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    let path = ws.input("liba.so");
+    let mut bin = elf::Binary::parse(&path).unwrap();
+    bin.add_library("libmusly.so.1");
+    bin.write(&path);
+    assert!(LiefBackend.inspect(&path, ws.config.target).is_ok());
+    for musl in ["libc.musl-aarch64.so.1", "ld-musl-aarch64.so.1"] {
+        let mut bin = elf::Binary::parse(&path).unwrap();
+        bin.add_library(musl);
+        bin.write(&path);
+        let error = LiefBackend.inspect(&path, ws.config.target).unwrap_err();
+        assert!(error.to_string().contains(musl));
+        let mut bin = elf::Binary::parse(&path).unwrap();
+        bin.remove_library(musl);
+        bin.write(&path);
+    }
+}

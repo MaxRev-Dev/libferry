@@ -148,7 +148,10 @@ fn inspect_binary(binary: &elf::Binary, path: &Path, target: Target) -> Result<B
         match entry {
             Entries::Library(library) => {
                 let name = library.name();
-                if name.is_empty() || name.contains("musl") || name == "libc.so" {
+                let basename = name.rsplit('/').next().unwrap_or(&name);
+                let musl = (basename.starts_with("ld-musl-") || basename.starts_with("libc.musl-"))
+                    && basename.ends_with(".so.1");
+                if name.is_empty() || musl || name == "libc.so" {
                     return Err(binary_error(
                         path,
                         target,
@@ -247,29 +250,7 @@ fn expected_metadata(mut metadata: BinaryMetadata, edits: &Edits) -> Result<Bina
     if edits.select_slice.is_some() || edits.remove_pe_signature || edits.pe_backend.is_some() {
         return Err(Error::new("non-ELF edit requested"));
     }
-    let mut changed = BTreeSet::new();
-    for edit in &edits.imports {
-        if !changed.insert((&edit.old_name, edit.kind))
-            || edit.kind != ImportKind::Normal
-            || edit.new_name.is_empty()
-            || edit.new_name.contains('\0')
-        {
-            return Err(Error::new(format!(
-                "invalid ELF import edit for {:?}",
-                edit.old_name
-            )));
-        }
-        if !metadata
-            .imports
-            .iter()
-            .any(|i| i.name == edit.old_name && i.kind == edit.kind)
-        {
-            return Err(Error::new(format!(
-                "ELF import {:?} does not exist",
-                edit.old_name
-            )));
-        }
-    }
+    validate_import_edits(&metadata, edits)?;
     for change in &edits.version_dependencies {
         if !metadata
             .imports
@@ -281,24 +262,21 @@ fn expected_metadata(mut metadata: BinaryMetadata, edits: &Edits) -> Result<Bina
             ));
         }
     }
-    for import in &mut metadata.imports {
+    for import in &metadata.imports {
         if let Some(edit) = edits
             .imports
             .iter()
             .find(|e| e.old_name == import.name && e.kind == import.kind)
+            && !import.version_requirements.is_empty()
+            && !edits
+                .version_dependencies
+                .iter()
+                .any(|e| e.old_name == import.name && e.new_name == edit.new_name)
         {
-            if !import.version_requirements.is_empty()
-                && !edits
-                    .version_dependencies
-                    .iter()
-                    .any(|e| e.old_name == import.name && e.new_name == edit.new_name)
-            {
-                return Err(Error::new(format!(
-                    "missing version-dependency edit for {}",
-                    import.name
-                )));
-            }
-            import.name.clone_from(&edit.new_name);
+            return Err(Error::new(format!(
+                "missing version-dependency edit for {}",
+                import.name
+            )));
         }
     }
     let mut versions = BTreeSet::new();
@@ -312,6 +290,7 @@ fn expected_metadata(mut metadata: BinaryMetadata, edits: &Edits) -> Result<Bina
             return Err(Error::new("unmatched ELF version-dependency edit"));
         }
     }
+    apply_import_edits(&mut metadata, edits);
     if let Some(identity) = &edits.self_identity {
         crate::model::validate_relative_path(identity, false)?;
         if identity.contains('/') || metadata.role != FileRole::Library {
@@ -330,6 +309,94 @@ fn expected_metadata(mut metadata: BinaryMetadata, edits: &Edits) -> Result<Bina
         metadata.runpath = (!paths.is_empty()).then(|| paths.clone());
     }
     Ok(metadata)
+}
+
+fn elf_name_hash(name: &str) -> u32 {
+    let mut hash = 0u32;
+    for byte in name.bytes() {
+        hash = (hash << 4).wrapping_add(u32::from(byte));
+        let high = hash & 0xf0000000;
+        hash ^= high >> 24;
+        hash &= !high;
+    }
+    hash
+}
+
+// LIEF 1.0 exposes verdef entries read-only in Rust. After its rebuild has
+// installed the new SONAME in DT_STRTAB, point the VER_FLG_BASE auxiliary
+// name at that exact string and update its hash. Other version names and
+// their dependency graph stay intact.
+fn patch_elf_version_base(path: &Path, binary: &elf::Binary, identity: &str) -> Result<bool> {
+    use lief::elf::dynamic::DynamicEntry;
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    let Some(index) = binary
+        .symbols_version_definition()
+        .position(|d| d.flags() & 1 != 0)
+    else {
+        return Ok(false);
+    };
+    let tag = |tag| {
+        binary
+            .dynamic_entry_by_tag(tag)
+            .map(|e| e.value())
+            .ok_or_else(|| Error::new(format!("missing ELF dynamic entry {tag:?}")))
+    };
+    let mut address = tag(Tag::VERDEF)?;
+    let soname = u32::try_from(tag(Tag::SONAME)?)
+        .map_err(|_| Error::new("ELF SONAME offset exceeds 32 bits"))?;
+    let offset = |address| {
+        binary
+            .virtual_address_to_offset(address)
+            .map_err(|e| Error::new(format!("invalid ELF verdef address: {e:?}")))
+    };
+    let io = |e| crate::plan::io_error("patch ELF verdef base", path, e);
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(io)?;
+    // Elf64_Verdef uses 16- and 32-bit fields, and the supported targets
+    // are little-endian. Follow vd_next rather than assuming base is first.
+    for i in 0..=index {
+        let at = offset(address)?;
+        file.seek(SeekFrom::Start(at)).map_err(io)?;
+        let mut header = [0u8; 20];
+        file.read_exact(&mut header).map_err(io)?;
+        let get = |i: usize| u32::from_le_bytes(header[i..i + 4].try_into().unwrap());
+        if i == index {
+            let flags = u16::from_le_bytes(header[2..4].try_into().unwrap());
+            let ndx = u16::from_le_bytes(header[4..6].try_into().unwrap());
+            let aux = get(12);
+            if flags & 1 == 0 || ndx != 1 || aux < 20 {
+                return Err(Error::new("malformed ELF base version definition"));
+            }
+            let aux_address = address
+                .checked_add(u64::from(aux))
+                .ok_or_else(|| Error::new("invalid ELF verdef auxiliary address"))?;
+            let aux_at = offset(aux_address)?;
+            let len = file.metadata().map_err(io)?.len();
+            if aux_at.checked_add(8).is_none_or(|end| end > len) {
+                return Err(Error::new(
+                    "truncated ELF version definition auxiliary record",
+                ));
+            }
+            file.seek(SeekFrom::Start(at + 8)).map_err(io)?;
+            file.write_all(&elf_name_hash(identity).to_le_bytes())
+                .map_err(io)?;
+            file.seek(SeekFrom::Start(aux_at)).map_err(io)?;
+            file.write_all(&soname.to_le_bytes()).map_err(io)?;
+            return Ok(true);
+        }
+        let next = get(16);
+        if next < 20 {
+            return Err(Error::new("malformed ELF version definition chain"));
+        }
+        address = address
+            .checked_add(u64::from(next))
+            .ok_or_else(|| Error::new("invalid ELF verdef chain address"))?;
+    }
+    unreachable!("base definition index was examined")
 }
 
 impl EditingBackend for LiefBackend {
@@ -409,6 +476,33 @@ impl EditingBackend for LiefBackend {
             records
         };
         let expected_versions = version_records(&binary, &edits.version_dependencies);
+        let definitions = |binary: &elf::Binary, identity: Option<&str>| {
+            binary
+                .symbols_version_definition()
+                .map(|definition| {
+                    let mut names: Vec<_> = definition
+                        .auxiliary_symbols()
+                        .map(|aux| aux.name())
+                        .collect();
+                    let mut hash = definition.hash();
+                    if definition.flags() & 1 != 0
+                        && let Some(identity) = identity
+                        && let Some(name) = names.first_mut()
+                    {
+                        *name = identity.to_owned();
+                        hash = elf_name_hash(identity);
+                    }
+                    (
+                        definition.version(),
+                        definition.flags(),
+                        definition.ndx(),
+                        hash,
+                        names,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected_definitions = definitions(&binary, edits.self_identity.as_deref());
         for entry in binary.dynamic_entries() {
             match entry {
                 Entries::Library(mut library) => {
@@ -455,13 +549,19 @@ impl EditingBackend for LiefBackend {
             }
         }
         write_lief_result(staged, target, binary.write_to_bytes())?;
-        let reparsed = parse(staged, target)?;
+        let mut reparsed = parse(staged, target)?;
+        if let Some(identity) = &edits.self_identity
+            && patch_elf_version_base(staged, &reparsed, identity)?
+        {
+            reparsed = parse(staged, target)?;
+        }
         let mut actual = inspect_binary(&reparsed, staged, target)?;
         for import in expected.imports.iter_mut().chain(&mut actual.imports) {
             import.version_requirements.clear();
         }
         if expected != actual
             || version_records(&reparsed, &[]) != expected_versions
+            || definitions(&reparsed, None) != expected_definitions
             || exports(&reparsed) != original_exports
         {
             return Err(binary_error(
@@ -524,6 +624,18 @@ pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
     Ok(binary)
 }
 
+fn pe_import_symbol(
+    is_ordinal: bool,
+    ordinal: impl FnOnce() -> u16,
+    name: impl FnOnce() -> String,
+) -> String {
+    if is_ordinal {
+        format!("#{}", ordinal())
+    } else {
+        name()
+    }
+}
+
 fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<BinaryMetadata> {
     let mut imports = Vec::new();
     for i in binary.imports() {
@@ -532,13 +644,7 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
             kind: ImportKind::Normal,
             symbols: i
                 .entries()
-                .map(|s| {
-                    if s.is_ordinal() {
-                        format!("#{}", s.ordinal())
-                    } else {
-                        s.name()
-                    }
-                })
+                .map(|s| pe_import_symbol(s.is_ordinal(), || s.ordinal(), || s.name()))
                 .collect(),
             version_requirements: vec![],
         });
@@ -549,13 +655,7 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
             kind: ImportKind::Delay,
             symbols: i
                 .entries()
-                .map(|s| {
-                    if s.is_ordinal() {
-                        format!("#{}", s.ordinal())
-                    } else {
-                        s.name()
-                    }
-                })
+                .map(|s| pe_import_symbol(s.is_ordinal(), || s.ordinal(), || s.name()))
                 .collect(),
             version_requirements: vec![],
         });
@@ -563,6 +663,13 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
     if let Some(export) = binary.export() {
         for entry in export.entries() {
             if let Some(forward) = entry.forward_info() {
+                if forward.function.is_empty() {
+                    return Err(binary_error(
+                        path,
+                        target,
+                        "invalid empty PE forwarder symbol",
+                    ));
+                }
                 imports.push(Import {
                     name: crate::pe_edit::forward_library(&forward.library)?,
                     kind: ImportKind::Forward,
@@ -575,10 +682,7 @@ fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<Binary
     if imports.iter().any(|i| i.name.is_empty()) {
         return Err(binary_error(path, target, "invalid empty PE import name"));
     }
-    let signature = if binary
-        .cert_dir()
-        .is_some_and(|d| d.size() != 0 || d.rva() != 0)
-    {
+    let signature = if crate::pe_edit::has_certificate(binary) {
         SignatureState::Present
     } else {
         SignatureState::Absent
@@ -740,7 +844,7 @@ fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> {
     Ok(())
 }
 
-fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> {
+fn validate_import_edits(metadata: &BinaryMetadata, edits: &Edits) -> Result<()> {
     let mut changed = BTreeSet::new();
     for edit in &edits.imports {
         if !changed.insert((&edit.old_name, edit.kind))
@@ -757,6 +861,10 @@ fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> 
             )));
         }
     }
+    Ok(())
+}
+
+fn apply_import_edits(metadata: &mut BinaryMetadata, edits: &Edits) {
     for import in &mut metadata.imports {
         if let Some(edit) = edits
             .imports
@@ -766,6 +874,11 @@ fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> 
             import.name.clone_from(&edit.new_name);
         }
     }
+}
+
+fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> {
+    validate_import_edits(metadata, edits)?;
+    apply_import_edits(metadata, edits);
     if let Some(identity) = &edits.self_identity {
         if identity.is_empty() || identity.contains('\0') || metadata.self_identity.is_none() {
             return Err(Error::new("invalid binary identity edit"));

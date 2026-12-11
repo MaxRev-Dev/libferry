@@ -122,13 +122,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
     let mut seen_extras = BTreeSet::new();
     let mut data_members = BTreeSet::new();
     let mut directories = vec![".".to_owned()];
-    let key = |name: &str| {
-        if config.target.format() == BinaryFormat::Pe {
-            name.to_ascii_lowercase()
-        } else {
-            name.to_owned()
-        }
-    };
+    let key = |name: &str| config.target.destination_key(name);
     while let Some(dir) = directories.pop() {
         let path = directory.join(&dir);
         let entries = fs::read_dir(&path).map_err(|e| io_error("read bundle", &path, e))?;
@@ -153,7 +147,11 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 }
                 if extras.get(destination.as_str()) == Some(&ExtraKind::Data) {
                     crate::backend::validate_data(&path)?;
-                    data_members.insert(key(&destination));
+                    if members.contains_key(&key(&destination))
+                        || !data_members.insert(key(&destination))
+                    {
+                        return Err(Error::new("duplicate bundle member name on target"));
+                    }
                     seen_extras.insert(destination);
                     return Ok(());
                 }
@@ -231,12 +229,12 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 if plugin {
                     seen_extras.insert(destination.clone());
                 }
-                if members
-                    .insert(key(&destination), (destination, path.clone(), metadata))
-                    .is_some()
+                let destination_key = key(&destination);
+                if data_members.contains(&destination_key) || members.contains_key(&destination_key)
                 {
-                    return Err(Error::new("duplicate case-insensitive bundle member"));
+                    return Err(Error::new("duplicate bundle member name on target"));
                 }
+                members.insert(destination_key, (destination, path.clone(), metadata));
                 Ok(())
             })();
             if let Err(error) = result {
@@ -257,16 +255,8 @@ pub fn check(config: &Config) -> Result<CheckReport> {
             );
         }
     }
-    if members.is_empty() {
-        findings.push(
-            contextual(
-                Error::new("empty or malformed native bundle"),
-                config,
-                directory,
-                None,
-            )
-            .0,
-        );
+    if members.is_empty() && findings.is_empty() {
+        findings.push(contextual(Error::new("empty native bundle"), config, directory, None).0);
     }
     for (destination, path, metadata) in members.values() {
         for dependency in &metadata.imports {

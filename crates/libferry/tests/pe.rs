@@ -700,6 +700,18 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
         expected.sort();
         assert_eq!(actual, expected);
         assert!(check(&config).unwrap().success);
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            // A imports B's fixture_b, forwarded to C's fixture_c (40).
+            // A adds one. Named and ordinal forwarding must load the moved DLL.
+            let result = std::process::Command::new("python")
+                .arg("-c")
+                .arg("import ctypes,sys; a=ctypes.WinDLL(sys.argv[1],winmode=0x1100); b=ctypes.WinDLL(sys.argv[2],winmode=0x1100); assert a.fixture_a()==41; assert b.fixture_by_ordinal()==40")
+                .arg(config.output.join("a.dll"))
+                .arg(config.output.join(forwarder))
+                .current_dir(&root).status().unwrap();
+            assert!(result.success());
+        }
         // Restore the old forwarder strings without restoring the target name.
         let old_output = config.output.join(forwarder);
         fs::copy(&source, &old_output).unwrap();
@@ -755,4 +767,42 @@ fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
         );
         assert!(check(&config).unwrap().success);
     }
+}
+
+#[test]
+fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
+    use libferry::model::{Edits, ImportKind, ImportRename};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let config = setup(&root);
+    let b = root.join("input/b-dependency.dll");
+    fs::rename(
+        root.join("input/c-dependency.dll"),
+        root.join("input/api-client.dll"),
+    )
+    .unwrap();
+    LiefBackend
+        .edit(
+            &b,
+            Target::WinX64,
+            &Edits {
+                imports: vec![ImportRename {
+                    old_name: "c-dependency.dll".into(),
+                    new_name: "api-client.dll".into(),
+                    kind: ImportKind::Normal,
+                }],
+                pe_backend: Some(PeEditBackend::InPlace),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let bundle = plan(&config).unwrap();
+    assert!(
+        bundle
+            .files
+            .iter()
+            .any(|f| f.destination == "api-client.dll")
+    );
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success);
 }

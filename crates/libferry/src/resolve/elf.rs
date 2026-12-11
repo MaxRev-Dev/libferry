@@ -1,5 +1,6 @@
 //! Static GNU ELF search order. Paths describe target inputs, not host loader state.
 
+use super::push_unique;
 use crate::{
     Config,
     model::{BinaryMetadata, Error, Result},
@@ -46,15 +47,6 @@ pub(super) fn inherited_paths(
         push_unique(&mut paths, path.clone());
     }
     Ok(paths)
-}
-
-fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
-    // Canonicalize existing directories to keep cycles finite while preserving
-    // search order. Nonexistent paths are allowed (they simply do not resolve).
-    let path = path.canonicalize().unwrap_or(path);
-    if !paths.contains(&path) {
-        paths.push(path);
-    }
 }
 
 pub(super) fn candidates(

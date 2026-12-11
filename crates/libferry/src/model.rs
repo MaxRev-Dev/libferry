@@ -53,7 +53,21 @@ pub enum Target {
     WinX64,
 }
 
+pub(crate) fn case_key(name: &str, insensitive: bool) -> String {
+    if insensitive {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    }
+}
+
 impl Target {
+    /// Destination names must not collide on the target's usual filesystem,
+    /// independently of the filesystem used to create the plan.
+    pub(crate) fn destination_key(self, name: &str) -> String {
+        case_key(name, self.os() != TargetOs::Linux)
+    }
+
     pub fn os(self) -> TargetOs {
         match self {
             Self::LinuxX64 | Self::LinuxArm64 => TargetOs::Linux,
@@ -338,8 +352,6 @@ impl Plan {
             ));
         }
         let mut destinations = BTreeSet::new();
-        let case_insensitive =
-            self.target == Target::WinX64 || cfg!(any(windows, target_os = "macos"));
         for file in &self.files {
             require_absolute(&file.source, "planned source")?;
             validate_relative_path(&file.destination, false)?;
@@ -354,11 +366,7 @@ impl Plan {
                     file.source.display()
                 )));
             }
-            let key = if case_insensitive {
-                file.destination.to_lowercase()
-            } else {
-                file.destination.clone()
-            };
+            let key = self.target.destination_key(&file.destination);
             if !destinations.insert(key) {
                 return Err(Error::new(format!(
                     "conflicting destination {}",

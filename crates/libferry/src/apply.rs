@@ -108,28 +108,27 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 source.display()
             )));
         }
-        // Check the exact planned destination in loader order, including
-        // data files that could otherwise shadow a dependency. This uses
-        // only saved decisions, not the input search roots.
-        let mut expected_metadata = original.clone();
-        if let Some(paths) = &file.edits.lookup_paths {
-            match original.format {
-                crate::model::BinaryFormat::Elf => {
-                    expected_metadata.rpath.clear();
-                    expected_metadata.runpath = Some(paths.clone());
-                }
-                crate::model::BinaryFormat::MachO => expected_metadata.rpath = paths.clone(),
-                crate::model::BinaryFormat::Pe => {}
-            }
+        let must_sign = original.requires_signing(&file.edits);
+        if must_sign != file.sign {
+            return Err(Error::new(
+                "recorded Mach-O signing decision differs from required action",
+            ));
         }
+        LiefBackend.edit(&staged, plan.target, &file.edits)?;
+        // Check the exact planned destination in loader order against the
+        // actual edited binary, including data files that could otherwise
+        // shadow a dependency. Do not project the backend's edit semantics
+        // again here or re-resolve against the original input search roots.
+        let metadata = if file.edits == crate::model::Edits::default() {
+            original
+        } else {
+            LiefBackend.inspect(&staged, plan.target)?
+        };
         let find_member = |candidate: &str| {
-            plan.files.iter().find(|member| {
-                if plan.target == crate::Target::WinX64 {
-                    member.destination.eq_ignore_ascii_case(candidate)
-                } else {
-                    member.destination == candidate
-                }
-            })
+            let key = plan.target.destination_key(candidate);
+            plan.files
+                .iter()
+                .find(|member| plan.target.destination_key(&member.destination) == key)
         };
         for import in &file.imports {
             let final_name = file
@@ -151,13 +150,10 @@ pub fn apply(plan: &Plan) -> Result<()> {
                         .excluded(plan.target, final_name)?
                         .is_none() =>
                 {
-                    let selected = crate::check::candidates(
-                        &file.destination,
-                        &expected_metadata,
-                        final_name,
-                    )?
-                    .iter()
-                    .find_map(|candidate| find_member(candidate));
+                    let selected =
+                        crate::check::candidates(&file.destination, &metadata, final_name)?
+                            .iter()
+                            .find_map(|candidate| find_member(candidate));
                     if !selected.is_some_and(|member| {
                         member.kind == FileKind::Native && member.destination == *destination
                     }) {
@@ -184,7 +180,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
                             final_name,
                         ) =>
                 {
-                    if crate::check::candidates(&file.destination, &expected_metadata, final_name)?
+                    if crate::check::candidates(&file.destination, &metadata, final_name)?
                         .iter()
                         .any(|candidate| find_member(candidate).is_some())
                     {
@@ -201,16 +197,9 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 }
             }
         }
-        let must_sign = original.requires_signing(&file.edits);
-        if must_sign != file.sign {
-            return Err(Error::new(
-                "recorded Mach-O signing decision differs from required action",
-            ));
-        }
-        LiefBackend.edit(&staged, plan.target, &file.edits)?;
         if file.sign {
             use crate::{SigningBackend, sign::AppleSigner};
-            let mut expected = LiefBackend.inspect(&staged, plan.target)?;
+            let mut expected = metadata;
             AppleSigner.sign_ad_hoc(&staged)?;
             expected.signature = crate::model::SignatureState::Valid;
             if LiefBackend.inspect(&staged, plan.target)? != expected {
@@ -233,7 +222,8 @@ pub fn apply(plan: &Plan) -> Result<()> {
         ));
     }
     // Atomically fail rather than replace an empty output directory created
-    // while staging. Windows directory rename also refuses existing targets.
+    // while staging on Linux/macOS. Other hosts use the best-effort check
+    // below; the absence check and rename are not a single atomic action.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     rustix::fs::renameat_with(
         rustix::fs::CWD,

@@ -20,8 +20,9 @@ to sign. Required edits record new import names, self-identity, lookup paths
 and version-dependency changes when applicable, plus requested Mach-O slice
 selection when input is fat and consented PE signature removal if necessary.
 PE edit backend choice is recorded. This is one target graph expressed by file
-and import entries; no separate graph IDs, per-slice metadata or duplicate
-expected-output model. Preserve original metadata for comparison by inspecting
+and import entries; forwarded PE exports are required import edges with kind
+`forward` and the resolved DLL basename including `.dll`. No separate graph
+IDs, per-slice metadata or duplicate expected-output model. Preserve original metadata for comparison by inspecting
 the source/copy at edit time.
 
 Sort files by destination, use deterministic ordering for dependency/edit
@@ -34,8 +35,8 @@ conflicts, malformed plans and changed input digests. No commands in plans.
 Copy into one temporary sibling directory, confirm each copied source digest;
 inspect each native file, apply
 only planned edits, fresh parse to confirm them and retained imports/symbols/
-architecture. Ad-hoc sign modified or unsigned Mach-O with apple-codesign,
-verify and re-parse. Data files copied unchanged. Run ordinary standalone
+architecture. Ad-hoc sign modified, unsigned or invalidly signed Mach-O with
+apple-codesign, verify and re-parse. Data files copied unchanged. Run ordinary standalone
 check with recorded config/policy; rename temporary directory to absent
 output on success, discard it on failure. Refuse existing output; no re-resolve
 or stale source acceptance.

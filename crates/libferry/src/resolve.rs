@@ -27,6 +27,15 @@ pub(crate) enum Edge {
     MissingWeak(String),
 }
 
+fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    // Canonicalize existing directories to keep cycles finite while
+    // preserving search order; nonexistent paths simply do not resolve.
+    let path = path.canonicalize().unwrap_or(path);
+    if !paths.contains(&path) {
+        paths.push(path);
+    }
+}
+
 pub(crate) fn contextual(
     mut error: Error,
     config: &Config,

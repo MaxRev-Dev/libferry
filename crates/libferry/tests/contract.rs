@@ -423,3 +423,28 @@ fn structured_diagnostics_round_trip_and_findings_determine_success() {
     json["findings"][0]["unknown"] = serde_json::json!(1);
     assert!(serde_json::from_value::<CheckReport>(json).is_err());
 }
+
+#[test]
+fn destination_case_collisions_depend_on_target_not_build_host() {
+    for rid in [
+        "linux-x64",
+        "linux-arm64",
+        "osx-x64",
+        "osx-arm64",
+        "win-x64",
+    ] {
+        let case_sensitive = rid.starts_with("linux-");
+        let text = format!("schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'");
+        let config = config_from(&text).unwrap();
+        let result = Plan::new(
+            config,
+            vec![planned_file("LibFoo"), planned_file("libfoo")],
+            vec![],
+        );
+        assert_eq!(result.is_ok(), case_sensitive, "{rid}: {result:?}");
+        let extras = format!(
+            "{text}\n[[extras]]\nsource = 'one'\nkind = 'data'\ndestination = 'LibFoo'\n[[extras]]\nsource = 'two'\nkind = 'data'\ndestination = 'libfoo'"
+        );
+        assert_eq!(config_from(&extras).is_ok(), case_sensitive, "{rid}");
+    }
+}
