@@ -255,7 +255,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
             .chain(config.extras.iter().map(|e| e.source.clone())),
         true,
     )?;
-    let nodes = resolve::discover(&config)?;
+    let mut warnings = Vec::new();
+    let nodes = resolve::discover(&config, &mut warnings)?;
     protect_sources(&config, &config.output, nodes.keys().cloned(), true)?;
     let mut public_names = BTreeMap::new();
     for seed in config.seeds.iter().cloned().chain(
@@ -354,7 +355,6 @@ pub fn plan(config: &Config) -> Result<Plan> {
         names.insert(source.clone(), (destination, digest, role));
     }
     let mut files = Vec::new();
-    let mut warnings = Vec::new();
     for (source, node) in &nodes {
         let (destination, digest, role) = &names[source];
         let mut edits = Edits::default();

@@ -7,7 +7,10 @@ mod pe;
 use crate::{
     Config, EditingBackend,
     backend::LiefBackend,
-    model::{BinaryFormat, BinaryMetadata, Error, FileRole, Import, ImportKind, Result},
+    model::{
+        BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, Import, ImportKind, Result,
+        Severity,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -89,7 +92,10 @@ pub(crate) fn inspect(config: &Config, source: &Path) -> Result<BinaryMetadata> 
 /// Preserve a symlink alias's loader directory while deduplicating its
 /// canonical source. Revisit different loader contexts and reject divergent
 /// resolutions rather than silently choosing a single result for all contexts.
-pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
+pub(crate) fn discover(
+    config: &Config,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<BTreeMap<PathBuf, Node>> {
     let mut queue: VecDeque<_> = config
         .seeds
         .iter()
@@ -160,6 +166,29 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
                 if let Some(rule) = config.policy.excluded(config.target, &import.name)? {
                     if metadata.format != BinaryFormat::MachO && import.name.contains(['/', '$', '\\']) {
                         return Err(Error::new("system dependencies must use a basename, not a build-specific path"));
+                    }
+                    if config.policy.rules.iter().any(|r| r.id == rule && !r.hard) {
+                        let basename = import.name.rsplit('/').next().unwrap_or(&import.name);
+                        for root in &config.search_roots {
+                            let local = if config.target == crate::Target::WinX64 {
+                                fs::read_dir(root).into_iter().flatten().filter_map(|entry| entry.ok())
+                                    .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.eq_ignore_ascii_case(basename)))
+                                    .map(|entry| entry.path()).filter(|path| path.is_file()).min()
+                            } else {
+                                let path = root.join(basename);
+                                path.is_file().then_some(path)
+                            };
+                            if let Some(local) = local {
+                                let mut warning = contextual(
+                                    Error::new(format!("local copy {} excluded by soft system policy {rule}; add policy.include to override", local.display())),
+                                    config, &source, Some(&import.name),
+                                ).0;
+                                warning.severity = Severity::Warning;
+                                if !warnings.contains(&warning) {
+                                    warnings.push(warning);
+                                }
+                            }
+                        }
                     }
                     return Ok(Edge::System(rule));
                 }

@@ -319,6 +319,31 @@ fn policy_overrides_soft_but_not_hard_exclusions() {
 }
 
 #[test]
+fn soft_system_exclusion_warns_about_local_candidate() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    let entry = ws.input("liba.so");
+    let mut binary = elf::Binary::parse(&entry).unwrap();
+    binary.add_library("libstdc++.so.6");
+    binary.write(&entry);
+    let local = ws.input("libstdc++.so.6");
+    fs::copy(ws.input("libc-fixture.so.1"), &local).unwrap();
+    fs::copy(ws.input("libc-fixture.so.1"), ws.input("libc.so.6")).unwrap();
+    let bundle = plan(&ws.config).unwrap();
+    assert_eq!(bundle.files.len(), 3);
+    assert!(bundle.warnings.iter().any(|warning| {
+        warning.dependency.as_deref() == Some("libstdc++.so.6")
+            && warning.message.contains(&local.display().to_string())
+            && warning.message.contains("policy.include")
+    }));
+    assert!(
+        !bundle
+            .warnings
+            .iter()
+            .any(|warning| warning.dependency.as_deref() == Some("libc.so.6"))
+    );
+}
+
+#[test]
 fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_sources() {
     let ws = Workspace::new(Target::LinuxArm64, "liba.so");
     let p = plan(&ws.config).unwrap();
