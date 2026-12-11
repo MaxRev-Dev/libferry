@@ -24,3 +24,9 @@ required upstream license text and attribution in distributions.
 
 This is an initial notice inventory. Complete applicable third-party notices
 and license texts for all distributed dependencies before releasing artifacts.
+
+The Windows and macOS policy snapshots are derived from delvewheel (MIT)
+and delocate (BSD-2-Clause), respectively. Their notices are included in
+`crates/libferry/data/policies/DELVEWHEEL-LICENSE` and
+`crates/libferry/data/policies/DELOCATE-LICENSE`; see `docs/policies.md`
+for provenance.

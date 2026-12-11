@@ -70,20 +70,25 @@ native loads (PE Windows both editor paths). Cached GDAL tests run if present.
 
 ### Tests first
 
-- [ ] T024 [P] [US3] Write failing crates/libferry/tests/pe.rs cases for normal/delay imports and export identity, case-insensitive matching, system/VC redist, short/long name edits, symbol/checksum preservation, signed-input refusal/consent and cross-host preparation; Windows native LoadLibrary for both edit paths.
-- [ ] T025 [P] [US3] Write failing crates/libferry/tests/macho.rs cases for loader/executable/rpath context, selected slice of fat inputs and mismatch, weak warning, install-name rename, ad-hoc verify and unsigned/invalid checks; native selected-arch load.
-- [ ] T026 [P] [US3] Add crates/libferry/tests/gdal.rs integration tests reading cached 3.13.3.580 NuGet runtime directories for five RIDs, focused actual metadata/edit/check including signed PE refusal/consent when signed fixture available; emit clear skip if packages absent and run GDAL tests with --nocapture; never modify cache.
+- [x] T024 [P] [US3] Write failing crates/libferry/tests/pe.rs cases for normal/delay imports and export identity, case-insensitive matching, system/VC redist, short/long name edits, symbol/checksum preservation, signed-input refusal/consent and cross-host preparation; Windows native LoadLibrary for both edit paths.
+- [x] T025 [P] [US3] Write failing crates/libferry/tests/macho.rs cases for loader/executable/rpath context, selected slice of fat inputs and mismatch, weak warning, install-name rename, ad-hoc verify and unsigned/invalid checks; native selected-arch load.
+- [x] T026 [P] [US3] Add crates/libferry/tests/gdal.rs integration tests reading cached 3.13.3.580 NuGet runtime directories for five RIDs, focused actual metadata/edit/check including signed PE refusal/consent when signed fixture available; emit clear skip if packages absent and run GDAL tests with --nocapture; never modify cache.
 
 ### Implement
 
-- [ ] T027 [P] [US3] Vendor Windows/macOS policies in crates/libferry/data/policies/{windows,macos}.toml, including API-set/KnownDLL/UCRT/VC redist and system path rules; update crates/libferry/src/config.rs and source/revision/hash/license in docs/policies.md (FR-004).
-- [ ] T028 [P] [US3] Extend crates/libferry/src/backend.rs LIEF inspection and Mach-O edit/thin extraction support; verify PE normal/delay imports/export identity support and record safe supported fallback, preserve metadata and selected architecture (FR-008/009/012).
-- [ ] T029 [US3] Implement fitting PE import renamer in crates/libferry/src/pe_edit.rs and supported LIEF rebuild fallback in crates/libferry/src/backend.rs; enforce signature-loss consent, preserve symbols/checksum and reject unsupported edits (FR-009/012).
-- [ ] T030 [P] [US3] Implement PE and Mach-O target resolvers in crates/libferry/src/resolve/{pe,macho}.rs with explicit loader rules, case/arch semantics, target paths, weak warnings and no ambient host lookup (FR-003/008/009/014).
-- [ ] T031 [P] [US3] Implement apple-codesign only in crates/libferry/src/sign.rs; ad-hoc sign modified/unsigned Mach-O and verify resulting signature on any host (FR-010).
-- [ ] T032 [US3] Integrate format dispatch, per-target rename/ID/path decisions, planned PE backend and sign actions in crates/libferry/src/{resolve,plan,apply,check}.rs; verify edits/architecture/signatures and standalone PE/Mach-O check; add redist and signature consent args in crates/libferry-cli/src/main.rs (FR-001/005/006/008–014/017).
-- [ ] T033 [US3] Add one .github/workflows/ci.yml matrix: native Linux x64/arm64, macOS arm64/x64, Windows x64; normal lief-build download + CI cache, locked fmt/clippy/build/test, matching native load incl. Windows real PE load, display optional GDAL skips with --nocapture (SC-003/004/006).
-- [ ] T034 [US3] Run focused tests in crates/libferry/tests/{pe,macho,gdal}.rs, native matching trusted loads and verify all CI matrix legs before release; document known unsupported edit limits in docs/usage.md (SC-003/004/006/007).
+- [x] T027 [P] [US3] Vendor Windows/macOS policies in crates/libferry/data/policies/{windows,macos}.toml, including API-set/KnownDLL/UCRT/VC redist and system path rules; update crates/libferry/src/config.rs and source/revision/hash/license in docs/policies.md (FR-004).
+- [x] T028 [P] [US3] Extend crates/libferry/src/backend.rs LIEF inspection and Mach-O edit/thin extraction support; verify PE normal/delay imports/export identity support and record safe supported fallback, preserve metadata and selected architecture (FR-008/009/012).
+- [x] T029 [US3] Implement fitting PE import renamer in crates/libferry/src/pe_edit.rs and supported LIEF rebuild fallback in crates/libferry/src/backend.rs; enforce signature-loss consent, preserve symbols/checksum and reject unsupported edits (FR-009/012).
+- [x] T030 [P] [US3] Implement PE and Mach-O target resolvers in crates/libferry/src/resolve/{pe,macho}.rs with explicit loader rules, case/arch semantics, target paths, weak warnings and no ambient host lookup (FR-003/008/009/014).
+- [x] T031 [P] [US3] Implement apple-codesign only in crates/libferry/src/sign.rs; ad-hoc sign modified/unsigned Mach-O and verify resulting signature on any host (FR-010).
+- [x] T032 [US3] Integrate format dispatch, per-target rename/ID/path decisions, planned PE backend and sign actions in crates/libferry/src/{resolve,plan,apply,check}.rs; verify edits/architecture/signatures and standalone PE/Mach-O check; add redist and signature consent args in crates/libferry-cli/src/main.rs (FR-001/005/006/008–014/017).
+- [x] T033 [US3] Add one .github/workflows/ci.yml matrix: native Linux x64/arm64, macOS arm64/x64, Windows x64; normal lief-build download + CI cache, locked fmt/clippy/build/test, matching native load incl. Windows real PE load, display optional GDAL skips with --nocapture (SC-003/004/006).
+- [x] T034 [US3] Run focused tests in crates/libferry/tests/{pe,macho,gdal}.rs, native matching trusted loads and verify all CI matrix legs before release; document known unsupported edit limits in docs/usage.md (SC-003/004/006/007).
+
+T034 local scope is complete and documented in [usage.md](../../docs/usage.md).
+The maintainer explicitly deferred native Windows loading to CI because no
+remote exists yet. Actual execution of all five CI legs remains a required
+pre-release gate; the local checkpoint does not claim those legs have passed.
 
 **Checkpoint**: All-format core, rename and thin Mach-O signing tested across
 hosts; Windows loads are a required native gate.

@@ -1,0 +1,188 @@
+use libferry::backend::LiefBackend;
+use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
+use libferry::model::{PeEditBackend, SignatureState};
+use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use std::path::PathBuf;
+
+#[test]
+fn cached_gdal_closures_for_all_rids() {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    for (rid, package, entry) in [
+        ("linux-x64", "linuxruntime.minimal.x64", "libgdal.so.39"),
+        ("linux-arm64", "linuxruntime.minimal.arm64", "libgdal.so.39"),
+        ("osx-x64", "macosruntime.minimal.x64", "libgdal.39.dylib"),
+        (
+            "osx-arm64",
+            "macosruntime.minimal.arm64",
+            "libgdal.39.dylib",
+        ),
+        ("win-x64", "windowsruntime.minimal", "gdal.dll"),
+    ] {
+        let Some(input) = home.as_ref().map(|h| {
+            h.join(".nuget/packages")
+                .join(format!("maxrev.gdal.{package}"))
+                .join("3.13.3.580/runtimes")
+                .join(rid)
+                .join("native")
+        }) else {
+            eprintln!("SKIP {rid}: no home directory");
+            continue;
+        };
+        if !input.join(entry).is_file() {
+            eprintln!(
+                "SKIP {rid}: cached GDAL 3.13.3.580 missing at {}",
+                input.display()
+            );
+            continue;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = Config::merge(
+            &Preset::flat().unwrap(),
+            None,
+            ConfigPatch {
+                target: Some(rid.parse::<Target>().unwrap()),
+                output: Some(root.join("bundle")),
+                search_roots: Some(vec![input.clone()]),
+                seeds: Some(vec![Seed {
+                    path: input.join(entry),
+                    role: None,
+                    destination: None,
+                }]),
+                ..Default::default()
+            },
+            &root,
+        )
+        .unwrap();
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        if config.target == Target::WinX64 {
+            if let Some(root) = std::env::var_os("LIBFERRY_TEST_REDIST_ROOT") {
+                config
+                    .redist_roots
+                    .push(PathBuf::from(root).canonicalize().unwrap());
+            } else if !input.join("vcomp140.dll").is_file() {
+                // This exact cached package may omit a required VC runtime.
+                // Confirm that it fails rather than classifying VC as system.
+                let error = plan(&config).unwrap_err();
+                assert_eq!(
+                    error
+                        .0
+                        .dependency
+                        .as_deref()
+                        .map(str::to_ascii_lowercase)
+                        .as_deref(),
+                    Some("vcomp140.dll")
+                );
+                eprintln!(
+                    "SKIP {rid} full closure: cached package lacks vcomp140.dll; supply LIBFERRY_TEST_REDIST_ROOT (correctly refused: {error})"
+                );
+                continue;
+            }
+        }
+        let bundle = plan(&config).unwrap_or_else(|e| panic!("{rid} plan: {e}"));
+        assert!(bundle.files.len() > 20);
+        apply(&bundle).unwrap_or_else(|e| panic!("{rid} apply: {e}"));
+        assert!(check(&config).unwrap().success);
+        println!(
+            "{rid}: {} bundled, {} renamed, {} in-place, {} rebuild, {} signed",
+            bundle.files.len(),
+            bundle
+                .files
+                .iter()
+                .filter(|f| f
+                    .source
+                    .file_name()
+                    .is_some_and(|n| n != f.destination.as_str()))
+                .count(),
+            bundle
+                .files
+                .iter()
+                .filter(|f| f.edits.pe_backend == Some(PeEditBackend::InPlace))
+                .count(),
+            bundle
+                .files
+                .iter()
+                .filter(|f| f.edits.pe_backend == Some(PeEditBackend::LiefRebuild))
+                .count(),
+            bundle.files.iter().filter(|f| f.sign).count()
+        );
+    }
+}
+
+#[test]
+fn cached_signed_pe_is_copied_unchanged_or_requires_consent() {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let Some(input) = home.map(|h| {
+        h.join(
+            ".nuget/packages/maxrev.gdal.windowsruntime.minimal/3.13.3.580/runtimes/win-x64/native",
+        )
+    }) else {
+        eprintln!("SKIP signed PE: home unavailable");
+        return;
+    };
+    let source = input.join("vcruntime140.dll");
+    if !source.is_file() {
+        eprintln!("SKIP signed PE: cached fixture absent");
+        return;
+    }
+    let original = LiefBackend.inspect(&source, Target::WinX64).unwrap();
+    if original.signature != SignatureState::Present {
+        eprintln!("SKIP signed PE: cached vcruntime140.dll has no certificate table");
+        return;
+    }
+    let original_bytes = std::fs::read(&source).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::WinX64),
+            output: Some(root.join("unchanged")),
+            search_roots: Some(vec![input]),
+            seeds: Some(vec![Seed {
+                path: source.clone(),
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    let copied = plan(&config).unwrap();
+    apply(&copied).unwrap();
+    assert_eq!(
+        std::fs::read(config.output.join("vcruntime140.dll")).unwrap(),
+        original_bytes
+    );
+    config.output = root.join("consented");
+    config.seeds[0].destination = Some("vc-test.dll".into());
+    let error = plan(&config).unwrap_err();
+    assert!(error.to_string().contains("signature-loss consent"));
+    assert!(!config.output.exists());
+    config.allow_pe_signature_loss = true;
+    let renamed = plan(&config).unwrap();
+    let entry = renamed
+        .files
+        .iter()
+        .find(|f| f.destination == "vc-test.dll")
+        .unwrap();
+    assert!(entry.edits.remove_pe_signature);
+    assert_eq!(entry.edits.pe_backend, Some(PeEditBackend::InPlace));
+    apply(&renamed).unwrap();
+    let metadata = LiefBackend
+        .inspect(&config.output.join("vc-test.dll"), Target::WinX64)
+        .unwrap();
+    assert_eq!(metadata.signature, SignatureState::Absent);
+    assert_eq!(metadata.self_identity.as_deref(), Some("vc-test.dll"));
+    assert_eq!(std::fs::read(source).unwrap(), original_bytes);
+    println!(
+        "signed cached vcruntime140.dll: unchanged copy, refusal, explicit in-place consent all verified"
+    );
+}

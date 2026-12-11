@@ -1,10 +1,8 @@
 //! Native dependency bundling library.
 
-// Dependencies for the staged implementation, kept in the workspace build.
-use apple_codesign as _;
-
 mod apply;
 mod check;
+mod pe_edit;
 mod plan;
 mod resolve;
 

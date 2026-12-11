@@ -80,8 +80,10 @@ impl Rename {
         }
     }
 
-    pub(crate) fn keeps(&self, name: &str) -> bool {
-        self.keep.iter().any(|pattern| glob_matches(pattern, name))
+    pub(crate) fn keeps(&self, target: Target, name: &str) -> bool {
+        self.keep
+            .iter()
+            .any(|pattern| target_glob(target, pattern, name))
     }
 }
 
@@ -348,9 +350,7 @@ impl Config {
         for patch in [file.layout, cli.layout].into_iter().flatten() {
             layout.apply(patch);
         }
-        if target.os() == crate::model::TargetOs::Linux {
-            policy.rules = linux_rules(&policy.ids)?;
-        }
+        policy.rules = policy_rules(target, &policy.ids)?;
         let config = Self {
             target,
             output: cli
@@ -457,11 +457,9 @@ impl Config {
                 )));
             }
         }
-        if self.target.os() == crate::model::TargetOs::Linux
-            && self.policy.rules != linux_rules(&self.policy.ids)?
-        {
+        if self.policy.rules != policy_rules(self.target, &self.policy.ids)? {
             return Err(Error::new(
-                "effective Linux policy does not match the reviewed policy rules",
+                "effective system policy does not match the reviewed policy rules",
             ));
         }
         let floor = self.policy.glibc_floor.split_once('.');
@@ -617,6 +615,93 @@ fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
         .collect())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForeignPolicyData {
+    schema_version: SchemaVersion,
+    id: String,
+    hard: Vec<String>,
+    soft: Vec<String>,
+    #[serde(default)]
+    path_prefixes: Vec<String>,
+    keep: Vec<String>,
+}
+
+fn foreign_policy(target: Target) -> Result<ForeignPolicyData> {
+    let text = match target.os() {
+        crate::model::TargetOs::Windows => include_str!("../data/policies/windows.toml"),
+        crate::model::TargetOs::Macos => include_str!("../data/policies/macos.toml"),
+        _ => return Err(Error::new("not a foreign policy")),
+    };
+    let rules: ForeignPolicyData =
+        toml::from_str(text).map_err(|e| Error::new(format!("parse system policy: {e}")))?;
+    let _ = rules.schema_version;
+    Ok(rules)
+}
+
+fn policy_rules(target: Target, ids: &[String]) -> Result<Vec<PolicyRule>> {
+    if target.os() == crate::model::TargetOs::Linux {
+        return linux_rules(ids);
+    }
+    let data = foreign_policy(target)?;
+    if ids.iter().any(|id| *id != data.id) {
+        return Err(Error::new(format!("unsupported system policy IDs {ids:?}")));
+    }
+    let enabled = ids.contains(&data.id);
+    Ok(data
+        .hard
+        .into_iter()
+        .map(|n| (PolicyMatch::Basename(n), true))
+        .chain(
+            data.soft
+                .into_iter()
+                .filter(|_| enabled)
+                .map(|n| (PolicyMatch::Basename(n), false)),
+        )
+        .chain(
+            data.path_prefixes
+                .into_iter()
+                .filter(|_| enabled)
+                .map(|n| (PolicyMatch::PathPrefix(n), false)),
+        )
+        .map(|(matcher, hard)| {
+            let name = match &matcher {
+                PolicyMatch::Basename(n) | PolicyMatch::PathPrefix(n) => n,
+            };
+            PolicyRule {
+                id: format!("{}:{name}", data.id),
+                matcher,
+                hard,
+            }
+        })
+        .collect())
+}
+
+pub(crate) fn vc_runtime(name: &str) -> Result<bool> {
+    static KEEP: std::sync::OnceLock<Result<Vec<String>>> = std::sync::OnceLock::new();
+    let patterns = KEEP.get_or_init(|| foreign_policy(Target::WinX64).map(|p| p.keep));
+    Ok(patterns
+        .as_ref()
+        .map_err(Clone::clone)?
+        .iter()
+        .any(|pattern| target_glob(Target::WinX64, pattern, name)))
+}
+
+fn target_glob(target: Target, pattern: &str, name: &str) -> bool {
+    if !pattern.contains(['*', '?']) {
+        return if target == Target::WinX64 {
+            pattern.eq_ignore_ascii_case(name)
+        } else {
+            pattern == name
+        };
+    }
+    if target == Target::WinX64 {
+        glob_matches(&pattern.to_ascii_lowercase(), &name.to_ascii_lowercase())
+    } else {
+        glob_matches(pattern, name)
+    }
+}
+
 /// Simple basename globs: '*' matches zero or more characters and '?' one.
 fn glob_matches(pattern: &str, name: &str) -> bool {
     let pattern: Vec<_> = pattern.chars().collect();
@@ -642,14 +727,23 @@ fn glob_matches(pattern: &str, name: &str) -> bool {
 }
 
 impl Policy {
-    pub(crate) fn excluded(&self, name: &str) -> Result<Option<String>> {
+    pub(crate) fn excluded(&self, target: Target, name: &str) -> Result<Option<String>> {
+        if target.os() == crate::model::TargetOs::Macos && name.starts_with('/') {
+            normalize_absolute_target(name, target)?;
+        }
         let basename = name.rsplit('/').next().unwrap_or(name);
         let matched = |rule: &&PolicyRule| match &rule.matcher {
-            PolicyMatch::Basename(pattern) => glob_matches(pattern, basename),
+            PolicyMatch::Basename(pattern) => target_glob(target, pattern, basename),
             PolicyMatch::PathPrefix(prefix) => name.starts_with(prefix),
         };
-        let include = self.include.iter().any(|p| glob_matches(p, basename));
-        let exclude = self.exclude.iter().find(|p| glob_matches(p, basename));
+        let include = self
+            .include
+            .iter()
+            .any(|p| target_glob(target, p, basename));
+        let exclude = self
+            .exclude
+            .iter()
+            .find(|p| target_glob(target, p, basename));
         if include && exclude.is_some() {
             return Err(Error::new(format!(
                 "conflicting policy include/exclude for {basename}"
@@ -668,6 +762,9 @@ impl Policy {
     }
 
     pub(crate) fn check_versions(&self, metadata: &crate::model::BinaryMetadata) -> Result<()> {
+        if metadata.format != crate::model::BinaryFormat::Elf {
+            return Ok(());
+        }
         let version = |s: &str| -> Option<Vec<u32>> {
             let mut parts: Vec<u32> = s
                 .split('.')

@@ -1,0 +1,48 @@
+//! Windows imports use case-insensitive flat filenames and explicit roots.
+
+use crate::{
+    Config,
+    model::{Error, Result},
+    plan::flat_name,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub(super) fn candidates(config: &Config, importer: &Path, name: &str) -> Result<Vec<PathBuf>> {
+    flat_name(name)?;
+    let mut roots = Vec::new();
+    if crate::config::vc_runtime(name)? {
+        roots.extend(config.redist_roots.iter().map(PathBuf::as_path));
+    }
+    roots.extend(importer.parent());
+    roots.extend(config.search_roots.iter().map(PathBuf::as_path));
+    if !crate::config::vc_runtime(name)? {
+        roots.extend(config.redist_roots.iter().map(PathBuf::as_path));
+    }
+    let mut paths = Vec::new();
+    for root in roots {
+        let mut matches = Vec::new();
+        for entry in fs::read_dir(root)
+            .map_err(|e| Error::new(format!("read PE search directory {}: {e}", root.display())))?
+        {
+            let entry = entry.map_err(|e| Error::new(format!("read PE search entry: {e}")))?;
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            {
+                matches.push(entry.path());
+            }
+        }
+        if matches.len() > 1 {
+            return Err(Error::new(format!(
+                "ambiguous case-insensitive PE name {name} in {}",
+                root.display()
+            )));
+        }
+        paths.push(matches.pop().unwrap_or_else(|| root.join(name)));
+    }
+    Ok(paths)
+}

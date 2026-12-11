@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+          - runner: macos-15-intel
+            rid: osx-x64
+          - runner: macos-15
+            rid: osx-arm64
+          - runner: windows-2022
+            rid: win-x64
+    name: Native ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_BUILD_JOBS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Prepare trusted Windows GDAL fixture
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:USERPROFILE '.nuget/packages/maxrev.gdal.windowsruntime.minimal/3.13.3.580'
+          $archive = Join-Path $env:RUNNER_TEMP 'gdal.zip'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/maxrev.gdal.windowsruntime.minimal/3.13.3.580/maxrev.gdal.windowsruntime.minimal.3.13.3.580.nupkg' -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $package -Force
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          $vcomp = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Filter vcomp140.dll -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if (-not $vcomp) { throw 'Missing Visual C++ x64 OpenMP redistributable' }
+          $redist = Join-Path $env:RUNNER_TEMP 'redist'
+          New-Item -ItemType Directory -Path $redist -Force
+          Copy-Item $vcomp.FullName $redist
+          "LIBFERRY_TEST_REDIST_ROOT=$redist" >> $env:GITHUB_ENV
+          "GDAL_NATIVE=$package/runtimes/win-x64/native" >> $env:GITHUB_ENV
+      - name: Tests (including native fixtures and optional cached GDAL)
+        run: cargo test --workspace --locked -- --nocapture
+      - name: Load real bundled GDAL on Windows
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'gdal-bundle'
+          $plan = Join-Path $env:RUNNER_TEMP 'gdal-plan.json'
+          $cli = Join-Path $PWD 'target/debug/libferry.exe'
+          & $cli plan --target win-x64 --seed "$env:GDAL_NATIVE/gdal.dll" --search-root $env:GDAL_NATIVE --redist-root $env:LIBFERRY_TEST_REDIST_ROOT --output $bundle --plan-file $plan --rename suffix --suffix=-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli apply --plan-file $plan
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli check --target win-x64 --output $bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $env:RUNNER_TEMP
+          python -c "import ctypes,sys; g=ctypes.WinDLL(sys.argv[1],winmode=0x1100); g.GDALVersionInfo.argtypes=[ctypes.c_char_p]; g.GDALVersionInfo.restype=ctypes.c_char_p; assert g.GDALVersionInfo(b'RELEASE_NAME')==b'3.13.3'" "$bundle/gdal.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location

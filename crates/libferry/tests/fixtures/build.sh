@@ -33,15 +33,15 @@ build_macho() {
     local out="$fixtures/binaries/$rid"
     mkdir -p "$out"
     zig cc -target "$target" -Os -shared -fPIC -DBUILD_C "$src" \
-        -Wl,-install_name,@rpath/libc-fixture.1.dylib -o "$out/libc-fixture.1.dylib"
+        -Wl,-headerpad,0x1000 -Wl,-install_name,@rpath/libc-fixture.1.dylib -o "$out/libc-fixture.1.dylib"
     zig cc -target "$target" -Os -shared -fPIC -DBUILD_B "$src" \
-        "$out/libc-fixture.1.dylib" -Wl,-install_name,@rpath/libb.1.dylib \
+        "$out/libc-fixture.1.dylib" -Wl,-headerpad,0x1000 -Wl,-install_name,@rpath/libb.1.dylib \
         -Wl,-rpath,"$build_path" -o "$out/libb.1.dylib"
     zig cc -target "$target" -Os -shared -fPIC -DBUILD_A "$src" \
-        "$out/libb.1.dylib" -Wl,-install_name,@rpath/liba.dylib \
+        "$out/libb.1.dylib" -Wl,-headerpad,0x1000 -Wl,-install_name,@rpath/liba.dylib \
         -Wl,-rpath,"$build_path" -o "$out/liba.dylib"
     zig cc -target "$target" -Os "$src" "$out/liba.dylib" \
-        -Wl,-rpath,"$build_path" -o "$out/fixture"
+        -Wl,-headerpad,0x1000 -Wl,-rpath,"$build_path" -o "$out/fixture"
 }
 
 build_pe() {

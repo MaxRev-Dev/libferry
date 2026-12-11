@@ -1,0 +1,6 @@
+schema_version = 1
+id = "macos"
+hard = []
+soft = []
+path_prefixes = ["/usr/lib/", "/System/Library/"]
+keep = []

@@ -30,7 +30,7 @@ use lief::{
 };
 use std::{collections::BTreeSet, fs};
 
-/// LIEF's ELF backend. Other object formats are enabled in later stories.
+/// LIEF-based static inspection and editing for all three formats.
 pub struct LiefBackend;
 
 fn binary_error(path: &Path, target: Target, message: impl Into<String>) -> Error {
@@ -301,16 +301,43 @@ fn expected_metadata(mut metadata: BinaryMetadata, edits: &Edits) -> Result<Bina
 
 impl EditingBackend for LiefBackend {
     fn inspect(&self, path: &Path, target: Target) -> Result<BinaryMetadata> {
-        inspect_binary(&parse(path, target)?, path, target)
+        match target.format() {
+            BinaryFormat::Elf => inspect_binary(&parse(path, target)?, path, target),
+            BinaryFormat::Pe => inspect_pe(&parse_pe(path, target)?, path, target),
+            BinaryFormat::MachO => {
+                let (_owner, binary, fat) = parse_macho(path, target)?;
+                inspect_macho(&binary, fat, path, target)
+            }
+        }
     }
 
     fn check_capability(&self, path: &Path, target: Target, edits: &Edits) -> Result<()> {
+        if target.format() == BinaryFormat::Pe {
+            return crate::pe_edit::capability(path, &parse_pe(path, target)?, edits)
+                .map_err(|e| binary_error(path, target, e.to_string()));
+        }
+        if target.format() == BinaryFormat::MachO {
+            return expected_macho(self.inspect(path, target)?, edits)
+                .map(|_| ())
+                .map_err(|e| binary_error(path, target, e.to_string()));
+        }
         expected_metadata(self.inspect(path, target)?, edits)
             .map(|_| ())
             .map_err(|e| binary_error(path, target, e.to_string()))
     }
 
     fn edit(&self, staged: &Path, target: Target, edits: &Edits) -> Result<()> {
+        match target.format() {
+            BinaryFormat::Pe => {
+                return edit_pe(staged, target, edits)
+                    .map_err(|e| binary_error(staged, target, e.to_string()));
+            }
+            BinaryFormat::MachO => {
+                return edit_macho(staged, target, edits)
+                    .map_err(|e| binary_error(staged, target, e.to_string()));
+            }
+            BinaryFormat::Elf => {}
+        }
         let mut binary = parse(staged, target)?;
         let original = inspect_binary(&binary, staged, target)?;
         let mut expected = expected_metadata(original.clone(), edits)
@@ -412,4 +439,504 @@ impl EditingBackend for LiefBackend {
         }
         Ok(())
     }
+}
+
+use crate::{SigningBackend, sign::AppleSigner};
+use lief::{
+    macho::{
+        self,
+        commands::{Command, Commands, LoadCommandTypes, RPath},
+    },
+    pe,
+};
+
+pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
+    if path.to_str().is_none() {
+        return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
+    }
+    let binary = pe::Binary::parse(path)
+        .ok_or_else(|| binary_error(path, target, "cannot parse PE binary"))?;
+    if binary.header().machine() != pe::headers::MachineType::AMD64
+        || binary.optional_header().magic() != 0x20b
+        || !binary
+            .header()
+            .characteristics()
+            .contains(pe::headers::Characteristics::EXECUTABLE_IMAGE)
+    {
+        return Err(binary_error(
+            path,
+            target,
+            "incompatible PE architecture or format",
+        ));
+    }
+    let len = fs::metadata(path)
+        .map_err(|e| binary_error(path, target, e.to_string()))?
+        .len();
+    if binary
+        .sections()
+        .any(|s| u64::from(s.pointerto_raw_data()) + u64::from(s.sizeof_raw_data()) > len)
+    {
+        return Err(binary_error(path, target, "truncated PE section"));
+    }
+    if binary
+        .data_directory_by_type(pe::data_directory::Type::CLR_RUNTIME_HEADER)
+        .is_some_and(|d| d.size() != 0)
+    {
+        return Err(binary_error(
+            path,
+            target,
+            "managed PE images are unsupported",
+        ));
+    }
+    Ok(binary)
+}
+
+fn inspect_pe(binary: &pe::Binary, path: &Path, target: Target) -> Result<BinaryMetadata> {
+    let mut imports = Vec::new();
+    for i in binary.imports() {
+        imports.push(Import {
+            name: i.name(),
+            kind: ImportKind::Normal,
+            symbols: i
+                .entries()
+                .map(|s| {
+                    if s.is_ordinal() {
+                        format!("#{}", s.ordinal())
+                    } else {
+                        s.name()
+                    }
+                })
+                .collect(),
+            version_requirements: vec![],
+        });
+    }
+    for i in binary.delay_imports() {
+        imports.push(Import {
+            name: i.name(),
+            kind: ImportKind::Delay,
+            symbols: i
+                .entries()
+                .map(|s| {
+                    if s.is_ordinal() {
+                        format!("#{}", s.ordinal())
+                    } else {
+                        s.name()
+                    }
+                })
+                .collect(),
+            version_requirements: vec![],
+        });
+    }
+    if imports.iter().any(|i| i.name.is_empty()) {
+        return Err(binary_error(path, target, "invalid empty PE import name"));
+    }
+    let signature = if binary
+        .cert_dir()
+        .is_some_and(|d| d.size() != 0 || d.rva() != 0)
+    {
+        SignatureState::Present
+    } else {
+        SignatureState::Absent
+    };
+    Ok(BinaryMetadata {
+        format: BinaryFormat::Pe,
+        architecture: Architecture::X64,
+        abi: Abi::Windows,
+        role: if binary
+            .header()
+            .characteristics()
+            .contains(pe::headers::Characteristics::DLL)
+        {
+            FileRole::Library
+        } else {
+            FileRole::Executable
+        },
+        fat_input: false,
+        imports,
+        imported_symbols: vec![],
+        self_identity: binary.export().map(|e| e.name()).filter(|n| !n.is_empty()),
+        rpath: vec![],
+        runpath: None,
+        signature,
+    })
+}
+
+fn verify_pe(
+    path: &Path,
+    target: Target,
+    expected: &BinaryMetadata,
+    exports: &[(String, u16, u32)],
+    iat: &[u64],
+) -> Result<()> {
+    let binary = parse_pe(path, target)?;
+    let actual = inspect_pe(&binary, path, target)?;
+    if &actual != expected
+        || pe_exports(&binary) != exports
+        || pe_iat(&binary) != iat
+        || binary.optional_header().checksum() != binary.compute_checksum()
+    {
+        return Err(binary_error(
+            path,
+            target,
+            format!(
+                "PE write verification failed: imports, IAT, identity, exports or checksum differ (expected {:?}, actual {:?})",
+                expected.self_identity, actual.self_identity
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn pe_iat(binary: &pe::Binary) -> Vec<u64> {
+    binary
+        .imports()
+        .flat_map(|i| i.entries().map(|s| s.iat_address()).collect::<Vec<_>>())
+        .collect()
+}
+
+fn pe_exports(binary: &pe::Binary) -> Vec<(String, u16, u32)> {
+    let mut result: Vec<_> = binary
+        .export()
+        .into_iter()
+        .flat_map(|e| {
+            e.entries()
+                .map(|s| (s.name(), s.ordinal(), s.function_rva()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    result.sort();
+    result
+}
+
+fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> {
+    let bin = parse_pe(path, target)?;
+    let original = inspect_pe(&bin, path, target)?;
+    crate::pe_edit::capability(path, &bin, edits)?;
+    if edits == &Edits::default() {
+        return Ok(());
+    }
+    let exports = pe_exports(&bin);
+    let iat = pe_iat(&bin);
+    let mut expected = original.clone();
+    // First apply every fitting edit without rebuilding tables. A rebuild is
+    // reserved for longer normal imports/export names, after this intermediate
+    // image has been re-read and verified.
+    let mut short = edits.clone();
+    short
+        .imports
+        .retain(|e| e.new_name.len() <= e.old_name.len());
+    short.self_identity = edits
+        .self_identity
+        .as_ref()
+        .filter(|n| {
+            original
+                .self_identity
+                .as_ref()
+                .is_some_and(|o| n.len() <= o.len())
+        })
+        .cloned();
+    crate::pe_edit::patch(path, &bin, &short)?;
+    apply_name_edits(&mut expected, &short)?;
+    if edits.remove_pe_signature {
+        expected.signature = SignatureState::Absent;
+    }
+    verify_pe(path, target, &expected, &exports, &iat)?;
+    if edits.pe_backend == Some(crate::model::PeEditBackend::LiefRebuild) {
+        let mut bin = parse_pe(path, target)?;
+        let mut long = edits.clone();
+        long.imports.retain(|e| e.new_name.len() > e.old_name.len());
+        if short.self_identity.is_some() {
+            long.self_identity = None;
+        }
+        for mut i in bin.imports() {
+            if let Some(e) = long
+                .imports
+                .iter()
+                .find(|e| e.kind == ImportKind::Normal && e.old_name == i.name())
+            {
+                i.set_name(&e.new_name);
+            }
+        }
+        if let Some(name) = &long.self_identity {
+            bin.export()
+                .ok_or_else(|| Error::new("missing PE export directory"))?
+                .set_name(name);
+        }
+        let config = pe::builder::Config {
+            imports: !long.imports.is_empty(),
+            exports: long.self_identity.is_some(),
+            resources: false,
+            relocations: false,
+            load_configuration: false,
+            tls: false,
+            debug: false,
+            ..Default::default()
+        };
+        let mut bytes = bin.write_to_bytes_with_config(config);
+        crate::pe_edit::checksum(&mut bytes)?;
+        fs::write(path, bytes).map_err(|e| binary_error(path, target, e.to_string()))?;
+        apply_name_edits(&mut expected, &long)?;
+        verify_pe(path, target, &expected, &exports, &iat)?;
+    }
+    Ok(())
+}
+
+fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> {
+    let mut changed = BTreeSet::new();
+    for edit in &edits.imports {
+        if !changed.insert((&edit.old_name, edit.kind))
+            || edit.new_name.is_empty()
+            || edit.new_name.contains('\0')
+            || !metadata
+                .imports
+                .iter()
+                .any(|i| i.name == edit.old_name && i.kind == edit.kind)
+        {
+            return Err(Error::new(format!(
+                "invalid import edit for {:?}",
+                edit.old_name
+            )));
+        }
+    }
+    for import in &mut metadata.imports {
+        if let Some(edit) = edits
+            .imports
+            .iter()
+            .find(|e| e.old_name == import.name && e.kind == import.kind)
+        {
+            import.name.clone_from(&edit.new_name);
+        }
+    }
+    if let Some(identity) = &edits.self_identity {
+        if identity.is_empty() || identity.contains('\0') || metadata.self_identity.is_none() {
+            return Err(Error::new("invalid binary identity edit"));
+        }
+        metadata.self_identity = Some(identity.clone());
+    }
+    Ok(())
+}
+
+fn parse_macho(path: &Path, target: Target) -> Result<(macho::FatBinary, macho::Binary, bool)> {
+    if path.to_str().is_none() {
+        return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
+    }
+    let fat = macho::FatBinary::parse(path)
+        .ok_or_else(|| binary_error(path, target, "cannot parse Mach-O"))?;
+    let cpu = match target.architecture() {
+        Architecture::X64 => macho::header::CpuType::X86_64,
+        Architecture::Arm64 => macho::header::CpuType::ARM64,
+    };
+    let mut slices = fat
+        .iter()
+        .filter(|b| b.header().cpu_type() == cpu && b.header().is_64bit());
+    let binary = slices
+        .next()
+        .ok_or_else(|| binary_error(path, target, "Mach-O architecture mismatch"))?;
+    if slices.next().is_some() || !binary.is_macos() {
+        return Err(binary_error(
+            path,
+            target,
+            "ambiguous Mach-O architecture or non-macOS ABI",
+        ));
+    }
+    let len = fs::metadata(path)
+        .map_err(|e| binary_error(path, target, e.to_string()))?
+        .len();
+    if binary.segments().any(|s| {
+        binary
+            .fat_offset()
+            .checked_add(s.file_offset())
+            .and_then(|v| v.checked_add(s.file_size()))
+            .is_none_or(|v| v > len)
+    }) {
+        return Err(binary_error(path, target, "truncated Mach-O segment"));
+    }
+    let is_fat = fat.nb_macho != 1 || binary_is_fat(path)?;
+    Ok((fat, binary, is_fat))
+}
+
+fn binary_is_fat(path: &Path) -> Result<bool> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut magic))
+        .map_err(|e| Error::new(format!("read Mach-O header: {e}")))?;
+    Ok(matches!(
+        magic,
+        [0xca, 0xfe, 0xba, 0xbe]
+            | [0xca, 0xfe, 0xba, 0xbf]
+            | [0xbe, 0xba, 0xfe, 0xca]
+            | [0xbf, 0xba, 0xfe, 0xca]
+    ))
+}
+
+fn macho_kind(kind: LoadCommandTypes) -> Result<Option<ImportKind>> {
+    match kind {
+        LoadCommandTypes::IdDylib => Ok(None),
+        LoadCommandTypes::LoadDylib => Ok(Some(ImportKind::Normal)),
+        LoadCommandTypes::LoadWeakDylib => Ok(Some(ImportKind::Weak)),
+        LoadCommandTypes::ReExportDylib => Ok(Some(ImportKind::ReExport)),
+        LoadCommandTypes::LoadUpwardDylib => Ok(Some(ImportKind::Upward)),
+        _ => Err(Error::new("unsupported Mach-O dylib load command")),
+    }
+}
+
+fn inspect_macho(
+    binary: &macho::Binary,
+    fat: bool,
+    path: &Path,
+    target: Target,
+) -> Result<BinaryMetadata> {
+    let role = match binary.header().file_type() {
+        macho::header::FileType::DYLIB | macho::header::FileType::BUNDLE => FileRole::Library,
+        macho::header::FileType::EXECUTE => FileRole::Executable,
+        _ => return Err(binary_error(path, target, "unsupported Mach-O file type")),
+    };
+    if binary.dyld_environment().is_some() || binary.encryption_info().is_some() {
+        return Err(binary_error(
+            path,
+            target,
+            "unsupported Mach-O loader environment or encryption",
+        ));
+    }
+    let mut imports = Vec::new();
+    let mut identity = None;
+    for cmd in binary.commands() {
+        if let Commands::Dylib(dylib) = cmd {
+            if let Some(kind) = macho_kind(dylib.command_type())? {
+                imports.push(Import {
+                    name: dylib.name(),
+                    kind,
+                    symbols: vec![],
+                    version_requirements: vec![],
+                });
+            } else if identity.replace(dylib.name()).is_some() {
+                return Err(binary_error(path, target, "multiple Mach-O install IDs"));
+            }
+        }
+    }
+    if matches!(binary.header().file_type(), macho::header::FileType::DYLIB) && identity.is_none() {
+        return Err(binary_error(
+            path,
+            target,
+            "Mach-O dylib is missing its install ID",
+        ));
+    }
+    let mut imported_symbols: Vec<_> = binary
+        .symbols()
+        .filter(|s| s.category() == macho::symbol::Category::UNDEFINED)
+        .map(|s| format!("{}:{}", s.library_ordinal(), s.name()))
+        .collect();
+    imported_symbols.sort();
+    let signature = if binary.code_signature().is_none() {
+        SignatureState::Absent
+    } else if fat {
+        SignatureState::Present
+    } else if AppleSigner.verify(path).is_ok() {
+        SignatureState::Valid
+    } else {
+        SignatureState::Invalid
+    };
+    Ok(BinaryMetadata {
+        format: BinaryFormat::MachO,
+        architecture: target.architecture(),
+        abi: Abi::Darwin,
+        role,
+        fat_input: fat,
+        imports,
+        imported_symbols,
+        self_identity: identity,
+        rpath: binary.rpaths().map(|r| r.path()).collect(),
+        runpath: None,
+        signature,
+    })
+}
+
+fn expected_macho(mut metadata: BinaryMetadata, edits: &Edits) -> Result<BinaryMetadata> {
+    if edits.remove_pe_signature
+        || edits.pe_backend.is_some()
+        || !edits.version_dependencies.is_empty()
+        || (metadata.fat_input != edits.select_slice.is_some())
+        || edits
+            .select_slice
+            .is_some_and(|a| a != metadata.architecture)
+    {
+        return Err(Error::new("invalid Mach-O edit or slice selection"));
+    }
+    apply_name_edits(&mut metadata, edits)?;
+    if let Some(paths) = &edits.lookup_paths {
+        metadata.rpath.clone_from(paths);
+    }
+    metadata.fat_input = false;
+    Ok(metadata)
+}
+
+fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
+    let (_owner, mut binary, fat) = parse_macho(path, target)?;
+    let original = inspect_macho(&binary, fat, path, target)?;
+    let mut expected = expected_macho(original.clone(), edits)?;
+    if expected == original {
+        return Ok(());
+    }
+    let exported = |b: &macho::Binary| {
+        let mut names: Vec<_> = b.exported_symbols().map(|s| s.name()).collect();
+        names.sort();
+        names
+    };
+    let original_exports = exported(&binary);
+    for cmd in binary.commands() {
+        if let Commands::Dylib(mut dylib) = cmd {
+            if let Some(kind) = macho_kind(dylib.command_type())? {
+                if let Some(edit) = edits
+                    .imports
+                    .iter()
+                    .find(|e| e.kind == kind && e.old_name == dylib.name())
+                {
+                    dylib.set_name(&edit.new_name);
+                }
+            } else if let Some(name) = &edits.self_identity {
+                dylib.set_name(name);
+            }
+        }
+    }
+    if let Some(paths) = &edits.lookup_paths {
+        binary.remove_commands_by_type(LoadCommandTypes::Rpath);
+        for value in paths {
+            binary
+                .add_command(RPath::new(value))
+                .ok_or_else(|| Error::new("cannot add Mach-O LC_RPATH"))?;
+        }
+    }
+    // An unsigned image needs room for the 16-byte signature command.
+    // A signed image already has that slot; preserve it for the signer.
+    if binary.code_signature().is_none() {
+        let end = 32 + u64::from(binary.header().sizeof_cmds());
+        let first_section = binary
+            .sections()
+            .filter_map(|s| {
+                use lief::generic::Section;
+                (s.offset() > 0 && s.size() > 0).then_some(s.offset())
+            })
+            .min()
+            .unwrap_or(0);
+        if first_section < end + 16 {
+            return Err(binary_error(
+                path,
+                target,
+                "insufficient Mach-O header padding for signature command",
+            ));
+        }
+    }
+    binary.write(path);
+    let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
+    let actual = inspect_macho(&actual_binary, actual_fat, path, target)?;
+    expected.signature = actual.signature;
+    if actual != expected || exported(&actual_binary) != original_exports {
+        return Err(binary_error(
+            path,
+            target,
+            "Mach-O write verification failed (metadata or exports differ)",
+        ));
+    }
+    Ok(())
 }

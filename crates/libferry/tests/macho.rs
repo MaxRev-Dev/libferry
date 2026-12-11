@@ -1,0 +1,186 @@
+use libferry::backend::LiefBackend;
+use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
+use libferry::model::SignatureState;
+use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use std::{fs, path::Path};
+
+#[test]
+fn fat_input_selects_only_requested_arch_and_signs_renamed_closure() {
+    for target in [Target::OsxArm64, Target::OsxX64] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-fat");
+        let mut config = Config::merge(
+            &Preset::flat().unwrap(),
+            None,
+            ConfigPatch {
+                target: Some(target),
+                output: Some(root.join("bundle")),
+                search_roots: Some(vec![input.clone()]),
+                seeds: Some(vec![Seed {
+                    path: input.join("fixture"),
+                    role: None,
+                    destination: None,
+                }]),
+                ..Default::default()
+            },
+            &root,
+        )
+        .unwrap();
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 4);
+        assert!(
+            bundle
+                .files
+                .iter()
+                .all(|f| f.sign && f.edits.select_slice == Some(target.architecture()))
+        );
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success);
+        for file in &bundle.files {
+            let path = config.output.join(&file.destination);
+            let metadata = LiefBackend.inspect(&path, target).unwrap();
+            assert!(!metadata.fat_input);
+            assert_eq!(metadata.signature, SignatureState::Valid);
+        }
+        if cfg!(target_os = "macos")
+            && ((cfg!(target_arch = "aarch64") && target == Target::OsxArm64)
+                || (cfg!(target_arch = "x86_64") && target == Target::OsxX64))
+        {
+            assert!(
+                std::process::Command::new(config.output.join("fixture"))
+                    .current_dir(&root)
+                    .env_clear()
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let victim = config.output.join("liba-test.dylib");
+        let mut bytes = fs::read(&victim).unwrap();
+        bytes[24] ^= 1;
+        fs::write(victim, bytes).unwrap();
+        assert!(!check(&config).unwrap().success);
+    }
+}
+
+#[test]
+fn wrong_thin_architecture_is_rejected() {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64/liba.dylib");
+    assert!(LiefBackend.inspect(&source, Target::OsxX64).is_err());
+    assert!(LiefBackend.inspect(&source, Target::OsxArm64).is_ok());
+}
+
+#[test]
+fn loader_chain_paths_executable_context_and_optional_weak_edges() {
+    use libferry::config::MachoIdentityStyle;
+    use lief::macho::{
+        self,
+        commands::{Command, Commands, LoadCommandTypes, RPath},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let input = root.join("input");
+    let deps = input.join("deps");
+    fs::create_dir_all(&deps).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    let entry = input.join("liba.dylib");
+    fs::copy(fixtures.join("liba.dylib"), &entry).unwrap();
+    for name in ["libb.1.dylib", "libc-fixture.1.dylib"] {
+        fs::copy(fixtures.join(name), deps.join(name)).unwrap();
+    }
+    let fat = macho::FatBinary::parse(&entry).unwrap();
+    let mut binary = fat.iter().next().unwrap();
+    for cmd in binary.commands() {
+        if let Commands::Dylib(mut d) = cmd
+            && matches!(d.command_type(), LoadCommandTypes::LoadDylib)
+            && d.name().ends_with("libb.1.dylib")
+        {
+            d.set_name("@executable_path/deps/libb.1.dylib");
+        }
+    }
+    binary.remove_commands_by_type(LoadCommandTypes::Rpath);
+    binary.add_command(RPath::new("@loader_path/deps")).unwrap();
+    binary.write(&entry);
+    // LIEF 1.0.0's weak_dylib constructor crashes through its Rust bridge.
+    // Add a synthetic weak edge in the trusted fixture's reserved header
+    // padding for static tests only (this variant is never executed).
+    let mut bytes = fs::read(&entry).unwrap();
+    let get = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    let commands = get(16);
+    let commands_size = get(20);
+    let name = b"@loader_path/absent.dylib\0";
+    let command_size = (24 + name.len()).next_multiple_of(8);
+    let offset = 32 + commands_size as usize;
+    assert!(bytes[offset..offset + command_size].iter().all(|b| *b == 0));
+    bytes[offset..offset + 4].copy_from_slice(&0x80000018u32.to_le_bytes());
+    bytes[offset + 4..offset + 8].copy_from_slice(&(command_size as u32).to_le_bytes());
+    bytes[offset + 8..offset + 12].copy_from_slice(&24u32.to_le_bytes());
+    bytes[offset + 24..offset + 24 + name.len()].copy_from_slice(name);
+    bytes[16..20].copy_from_slice(&(commands + 1).to_le_bytes());
+    bytes[20..24].copy_from_slice(&(commands_size + command_size as u32).to_le_bytes());
+    fs::write(&entry, bytes).unwrap();
+    let mut config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxArm64),
+            output: Some(root.join("bundle")),
+            seeds: Some(vec![Seed {
+                path: entry,
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    assert!(
+        plan(&config)
+            .unwrap_err()
+            .to_string()
+            .contains("executable context")
+    );
+    config.executable_context = Some(input.join("host"));
+    config.layout.macho_identity_style = MachoIdentityStyle::Rpath;
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files.len(), 3);
+    assert_eq!(bundle.warnings.len(), 1);
+    apply(&bundle).unwrap();
+    let report = check(&config).unwrap();
+    assert!(report.success);
+    assert_eq!(report.findings.len(), 1);
+    let metadata = LiefBackend
+        .inspect(&config.output.join("liba.dylib"), Target::OsxArm64)
+        .unwrap();
+    assert_eq!(metadata.self_identity.as_deref(), Some("@rpath/liba.dylib"));
+    assert_eq!(metadata.rpath, ["@loader_path"]);
+}
+
+#[test]
+fn standalone_check_rejects_unsigned_macho() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries/osx-x64/libc-fixture.1.dylib");
+    let output = root.join("libc-fixture.1.dylib");
+    fs::copy(fixture, &output).unwrap();
+    let metadata = LiefBackend.inspect(&output, Target::OsxX64).unwrap();
+    assert_eq!(metadata.signature, SignatureState::Absent);
+    let config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxX64),
+            output: Some(root.clone()),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    assert!(!check(&config).unwrap().success);
+}

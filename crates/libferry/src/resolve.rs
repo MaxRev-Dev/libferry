@@ -1,11 +1,13 @@
-//! Recursive native closure discovery. Only the ELF resolver is enabled in US1.
+//! Recursive native closure discovery with explicit target loader contexts.
 
 mod elf;
+mod macho;
+mod pe;
 
 use crate::{
     Config, EditingBackend,
     backend::LiefBackend,
-    model::{BinaryMetadata, Error, Import, Result},
+    model::{BinaryFormat, BinaryMetadata, Error, FileRole, Import, ImportKind, Result},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -22,6 +24,7 @@ pub(crate) struct Node {
 pub(crate) enum Edge {
     Bundled(PathBuf),
     System(String),
+    MissingWeak(String),
 }
 
 pub(crate) fn contextual(
@@ -62,7 +65,7 @@ pub(crate) fn inspect(config: &Config, source: &Path) -> Result<BinaryMetadata> 
         .and_then(|s| s.to_str())
         .ok_or_else(|| Error::new("non-UTF-8 source name"))?;
     for name in std::iter::once(basename).chain(metadata.self_identity.as_deref()) {
-        if let Some(rule) = config.policy.excluded(name)? {
+        if let Some(rule) = config.policy.excluded(config.target, name)? {
             return Err(contextual(
                 Error::new(format!("system library must not be bundled ({rule})")),
                 config,
@@ -81,12 +84,18 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
     let mut queue: VecDeque<_> = config
         .seeds
         .iter()
-        .map(|seed| (seed.path.clone(), Vec::<PathBuf>::new()))
+        .map(|seed| {
+            (
+                seed.path.clone(),
+                Vec::<PathBuf>::new(),
+                config.executable_context.clone(),
+            )
+        })
         .collect();
     let mut nodes: BTreeMap<PathBuf, Node> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut names = BTreeMap::<String, PathBuf>::new();
-    while let Some((loaded, inherited)) = queue.pop_front() {
+    while let Some((loaded, inherited, executable)) = queue.pop_front() {
         let source = canonical_file(&loaded)?;
         let loaded = loaded
             .parent()
@@ -98,7 +107,12 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
                     .file_name()
                     .ok_or_else(|| Error::new("source has no filename"))?,
             );
-        if !seen.insert((source.clone(), loaded.clone(), inherited.clone())) {
+        if !seen.insert((
+            source.clone(),
+            loaded.clone(),
+            inherited.clone(),
+            executable.clone(),
+        )) {
             continue;
         }
         let metadata = if let Some(node) = nodes.get(&source) {
@@ -106,18 +120,38 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
         } else {
             inspect(config, &source)?
         };
-        let child_rpath = elf::inherited_paths(config, &loaded, &metadata, &inherited)
-            .map_err(|e| contextual(e, config, &source, None))?;
+        let executable = if metadata.role == FileRole::Executable && executable.is_none() {
+            Some(loaded.clone())
+        } else {
+            executable
+        };
+        let child_rpath = match metadata.format {
+            BinaryFormat::Elf => elf::inherited_paths(config, &loaded, &metadata, &inherited),
+            BinaryFormat::MachO => macho::inherited_paths(
+                config,
+                &loaded,
+                executable.as_deref(),
+                &metadata,
+                &inherited,
+            ),
+            BinaryFormat::Pe => Ok(Vec::new()),
+        }
+        .map_err(|e| contextual(e, config, &source, None))?;
         let mut edges = Vec::new();
         for import in &metadata.imports {
             let result = (|| -> Result<Edge> {
-                if let Some(rule) = config.policy.excluded(&import.name)? {
-                    if import.name.contains(['/', '$']) {
+                if let Some(rule) = config.policy.excluded(config.target, &import.name)? {
+                    if metadata.format != BinaryFormat::MachO && import.name.contains(['/', '$', '\\']) {
                         return Err(Error::new("system dependencies must use a basename, not a build-specific path"));
                     }
                     return Ok(Edge::System(rule));
                 }
-                let paths = elf::candidates(config, &loaded, &metadata, &inherited, &import.name)?;
+                let paths = match metadata.format {
+                    BinaryFormat::Elf => elf::candidates(config, &loaded, &metadata, &inherited, &import.name)?,
+                    BinaryFormat::Pe => pe::candidates(config, &loaded, &import.name)?,
+                    BinaryFormat::MachO => macho::candidates(config, &loaded, executable.as_deref(), &import.name, &child_rpath)?,
+                };
+                let name_key = if metadata.format == BinaryFormat::Pe { import.name.to_ascii_lowercase() } else { import.name.clone() };
                 for path in &paths {
                     match fs::symlink_metadata(path) {
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -127,16 +161,19 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
                     let resolved = canonical_file(path)?;
                     // The chosen target must be compatible; do not silently
                     // bypass a conflicting candidate to use a later root.
-                    if let Some(previous) = names.get(&import.name)
+                    if let Some(previous) = names.get(&name_key)
                         && previous != &resolved
                     {
                         return Err(Error::new(format!("conflicting resolutions of {}: {} and {}", import.name, previous.display(), resolved.display())));
                     }
-                    names.insert(import.name.clone(), resolved.clone());
-                    queue.push_back((path.clone(), child_rpath.clone()));
+                    names.insert(name_key.clone(), resolved.clone());
+                    queue.push_back((path.clone(), child_rpath.clone(), executable.clone()));
                     return Ok(Edge::Bundled(resolved));
                 }
-                let mut err = Error::new("required ELF dependency not found; provide an explicit target search root or mapping");
+                if import.kind == ImportKind::Weak {
+                    return Ok(Edge::MissingWeak("optional weak Mach-O dependency not found".into()));
+                }
+                let mut err = Error::new("required dependency not found; provide an explicit target search root or mapping");
                 err.0.attempted_paths = paths;
                 Err(err)
             })().map_err(|e| contextual(e, config, &source, Some(&import.name)))?;
@@ -145,7 +182,7 @@ pub(crate) fn discover(config: &Config) -> Result<BTreeMap<PathBuf, Node>> {
         if let Some(previous) = nodes.get(&source) {
             if previous.edges != edges {
                 return Err(contextual(
-                    Error::new("conflicting dependency resolution across ELF loader contexts"),
+                    Error::new("conflicting dependency resolution across loader contexts"),
                     config,
                     &source,
                     None,

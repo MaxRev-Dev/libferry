@@ -1,4 +1,4 @@
-//! Transactional application of a saved flat ELF plan.
+//! Transactional application of a saved flat native plan.
 
 use crate::{
     EditingBackend, Plan,
@@ -34,7 +34,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
     for file in &plan.files {
         flat_name(&file.destination)?;
         if file.kind != FileKind::Native {
-            return Err(Error::new("only native ELF files are supported yet"));
+            return Err(Error::new("only native files are supported yet"));
         }
         let staged = staging.path().join(&file.destination);
         let source = resolve::canonical_file(&file.source)?;
@@ -86,11 +86,31 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 .map_or(import.name.as_str(), |e| e.new_name.as_str());
             match &import.resolution {
                 DependencyResolution::Bundled { destination }
-                    if destination == final_name
-                        && plan.config.policy.excluded(final_name)?.is_none() => {}
+                    if crate::plan::name_matches(&plan.config, destination, final_name)
+                        && plan
+                            .config
+                            .policy
+                            .excluded(plan.target, final_name)?
+                            .is_none() => {}
                 DependencyResolution::System { rule }
                     if final_name == import.name
-                        && plan.config.policy.excluded(&import.name)?.as_ref() == Some(rule) => {}
+                        && plan
+                            .config
+                            .policy
+                            .excluded(plan.target, &import.name)?
+                            .as_ref()
+                            == Some(rule) => {}
+                DependencyResolution::MissingWeak { .. }
+                    if import.kind == crate::model::ImportKind::Weak
+                        && plan.target.format() == crate::model::BinaryFormat::MachO
+                        && crate::plan::name_matches(
+                            &plan.config,
+                            import.name.rsplit('/').next().unwrap_or(&import.name),
+                            final_name,
+                        )
+                        && !plan.files.iter().any(|f| {
+                            crate::plan::name_matches(&plan.config, &f.destination, final_name)
+                        }) => {}
                 _ => {
                     return Err(Error::new(format!(
                         "inconsistent planned resolution of {} for {}",
@@ -99,7 +119,26 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 }
             }
         }
+        let must_sign = plan.target.format() == crate::model::BinaryFormat::MachO
+            && (file.edits != crate::model::Edits::default()
+                || original.signature == crate::model::SignatureState::Absent);
+        if must_sign != file.sign {
+            return Err(Error::new(
+                "recorded Mach-O signing decision differs from required action",
+            ));
+        }
         LiefBackend.edit(&staged, plan.target, &file.edits)?;
+        if file.sign {
+            use crate::{SigningBackend, sign::AppleSigner};
+            let mut expected = LiefBackend.inspect(&staged, plan.target)?;
+            AppleSigner.sign_ad_hoc(&staged)?;
+            expected.signature = crate::model::SignatureState::Valid;
+            if LiefBackend.inspect(&staged, plan.target)? != expected {
+                return Err(Error::new(
+                    "Mach-O signing changed binary metadata or signature did not verify",
+                ));
+            }
+        }
     }
     let mut staged_config = plan.config.clone();
     staged_config.output = staging.path().to_path_buf();
@@ -109,8 +148,8 @@ pub fn apply(plan: &Plan) -> Result<()> {
             report
                 .findings
                 .into_iter()
-                .next()
-                .expect("failed check has findings"),
+                .find(|f| f.severity == crate::model::Severity::Error)
+                .expect("failed check has errors"),
         ));
     }
     // Atomically fail rather than replace an empty output directory created
