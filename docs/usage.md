@@ -1,202 +1,101 @@
-# Building and testing libferry
+# Using libferry
 
-The workspace uses Rust 1.100.1, pinned in `rust-toolchain.toml`. On a macOS host
-using Homebrew rustup, add the toolchain to the current shell's PATH if necessary:
+## Build and install
+
+The workspace pins Rust 1.100.1 in `rust-toolchain.toml`. On macOS with
+Homebrew rustup, add the toolchain to PATH if necessary:
 
 ```sh
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
-```
-
-If the installed `stable` toolchain reports exactly Rust 1.100.1 (check
-`rustc +stable --version`) but rustup does not have the numeric toolchain
-name, run `export RUSTUP_TOOLCHAIN=stable` first to use the existing
-installation without downloading another copy.
-
-```sh
-cargo --version
 cargo build --workspace --locked
 cargo test --workspace --locked
+cargo install --locked --path crates/libferry-cli
 ```
 
-LIEF 1.0.0 is built with lief-build's ordinary precompiled static-library
-download. A developer who already has a matching precompiled LIEF installation
-can set `LIEF_RUST_PRECOMPILED` to its local directory instead. The CLI still
-depends on host runtime libraries; it is not a fully static executable.
+If `rustc +stable --version` reports exactly 1.100.1 but the numeric
+toolchain is not registered, `export RUSTUP_TOOLCHAIN=stable` uses that
+installation. LIEF 1.0.0 downloads its ordinary precompiled static library;
+`LIEF_RUST_PRECOMPILED` may point to an existing compatible local installation.
+The resulting CLI is not a fully static executable.
 
-The initial cold workspace build (including dependency download) on
-aarch64-apple-darwin with Rust 1.100.1 took 110.74 seconds and successfully
-downloaded LIEF 1.0.0's prebuilt static library without a local override.
-That measurement includes apple-codesign's default notarization features,
-subsequently disabled because notarization is out of scope for v1.
+## CLI and library
 
-## Local Linux arm64 tests from macOS
+Start with the [30-second example](../README.md#30-second-example).
+Specify the target RID explicitly on each plan and check. Plan discovers the
+closure from ordered roots without executing binaries or using ambient loader
+paths. The saved JSON is deterministic and includes original SHA-256 digests,
+destinations, dependency decisions, edits and signing actions. It refers to
+absolute paths on the planning filesystem; apply does not re-resolve.
 
-With Docker available, run the workspace tests on Linux arm64:
+Apply writes into a temporary sibling directory, verifies edits and closure,
+then publishes the new directory. The output and plan file must not already
+exist, their parent must exist, and neither may overlap source directories.
+Check is read-only, independent of a plan or original search roots. It exits
+nonzero for errors; `check --json` returns structured findings. Use
+`--help` on each subcommand.
 
-```sh
-docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work \
-  -e CARGO_TARGET_DIR=/tmp/libferry-target rust:1-bookworm \
-  cargo test --workspace --locked
-```
-
-Matching native Linux, macOS and Windows load tests run in the CI matrix.
-Use only trusted fixtures and the pinned GDAL package for runtime loading. To regenerate the
-fixtures on macOS, use Zig 0.15.2 and lipo:
-
-```sh
-crates/libferry/tests/fixtures/build.sh
-```
-
-## Cross-target flat bundles
-
-The CLI supports the five canonical RIDs on each supported host. No target
-loader, `otool`, `dumpbin`, or native signing tool is used by plan, apply, or
-check. For example, a Linux or macOS host can stage a Windows DLL:
+Every supported host can target any of `linux-x64`, `linux-arm64`,
+`osx-x64`, `osx-arm64`, and `win-x64`. For example, on a Linux or macOS
+host with a trusted Windows SDK and VC redistributable directory:
 
 ```sh
 libferry plan --target win-x64 --seed "$SDK/gdal.dll" \
   --search-root "$SDK" --redist-root "$VC_REDIST" \
-  --rename suffix --suffix=-test --output "$WORK/win" \
+  --rename suffix --suffix=-maxrev --output "$WORK/win" \
   --plan-file "$WORK/win.json"
 libferry apply --plan-file "$WORK/win.json"
 libferry check --target win-x64 --output "$WORK/win"
 ```
 
-Use explicit target library directories; VC redistributables are not system
-DLLs, and explicit redist roots take priority for them. An already bundled
-VC DLL in an explicit search root can also satisfy a dependency. Windows DLL
-names are compared case-insensitively and must share a flat directory. VC and
-signed DLLs are kept from automatic renaming. A signed file is unchanged by
-default; any necessary modification requires `--allow-pe-signature-loss`
-(or the corresponding TOML setting), which records consent in the plan and
-removes the certificate table. libferry does not Authenticode re-sign.
+Suffix rename inserts a fixed hyphenated string before the ABI version or
+extension; hash rename inserts a hyphen and the first 16 lowercase hex
+characters of the **original** SHA-256. Public seeds, explicit plugins,
+VC runtime names, unchanged signed PE names and `--keep GLOB` matches are
+preserved. Default rename is `none` except in the JNI preset.
 
-For Mach-O, a fat input is reduced to the requested thin architecture. Set
-`executable_context` in TOML if a library-only seed has
-`@executable_path` references; map absolute target paths with
-`path_mappings`. Search roots supplement the explicit LC_RPATH chain.
-The default flat bundle uses `@loader_path/<filename>` for install IDs and
-bundled imports, removing obsolete LC_RPATHs. The configurable `rpath`
-identity style instead uses `@rpath/<filename>` and `@loader_path` LC_RPATH.
-Missing weak imports are warnings. Modified or unsigned images receive an
-ad-hoc signature using apple-codesign; existing valid unchanged signatures
-are retained. Verification checks the embedded CodeDirectory and code-slot
-integrity, not Developer ID trust, notarization, or app-bundle seals.
+For library callers, add the source crate as a path dependency
+(`libferry = { path = "/path/to/libferry/crates/libferry" }`). The Rust API
+owns discovery, planning, editing, policy and verification; the CLI is only
+an argument adapter. For example:
 
-### Supported edit limits
+```rust
+use libferry::{CheckReport, Config, Plan, Result, apply, check, plan};
+use libferry::config::{ConfigPatch, Preset};
+use std::path::{Path, PathBuf};
 
-- Fitting PE import and delay-import names and export DLL identities are
-  patched in place. For longer names, append a single small read-only
-  initialized-data `.dllname` section containing deduplicated NUL-terminated
-  strings, repointing only the corresponding descriptor name RVAs. If no
-  section header fits or an overlay would be displaced, use zero padding in
-  existing read-only initialized-data sections without moving their contents.
-  LIEF rebuilding is the last resort for longer normal import/export names
-  when neither direct placement is possible. Recompute the PE checksum and
-  record the chosen per-file path in the plan (`in_place`, `appended_section`,
-  `section_padding`, or `lief_rebuild`). Re-parse and verify imports, IAT
-  addresses, export identity, symbols, target architecture and checksum.
-  Regenerate saved PE plans from before this name-placement change.
-- A longer delay-import name is supported by either direct placement, but
-  not by LIEF rebuilding; if neither placement fits, refuse at planning.
-  Bound PE tables and old-style VA/bound delay imports are unsupported for
-  editing. PE import/export names to edit must use ASCII. Managed PE
-  images and path-based DLL imports are unsupported in v1.
-- Mach-O load-command/header capacity is finite. An unsigned image needs
-  space for the signature load command. Use appropriately padded input
-  binaries (the test generator uses `-headerpad`). If an edit cannot be
-  represented, signed, or verified, the transaction fails and no bundle
-  is published. No universal output; select one RID per bundle.
-- Dynamic loader calls that construct names at runtime are not discovered.
-  Keep those public names and supply entry seeds explicitly.
+fn stage(toml: &str, config_dir: &Path) -> Result<Plan> {
+    let input = ConfigPatch::from_toml(toml, config_dir)?;
+    let config = Config::merge(&Preset::flat()?, Some(input),
+                               ConfigPatch::default(), config_dir)?;
+    let saved = plan(&config)?;
+    apply(&saved)?;
+    Ok(saved)
+}
 
-### Validation on real GDAL packages
-
-```sh
-cargo test -p libferry --locked --test pe --test macho --test gdal -- --nocapture
+fn verify_existing(config: &Config, moved: PathBuf) -> Result<CheckReport> {
+    let mut existing = config.clone();
+    existing.output = moved;
+    check(&existing)
+}
 ```
 
-The GDAL tests read the five optional cached NuGet runtime directories at
-version 3.13.3.580 and never write into them. The Windows package observed
-locally omitted `VCOMP140.DLL`: with no redist root, planning correctly
-reported a required missing import. To validate its complete closure,
-provide the corresponding trusted Microsoft x64 Visual C++ redistributable
-DLL in a separate directory and set `LIBFERRY_TEST_REDIST_ROOT` for the test
-(or `--redist-root` for the CLI). Without it the test explicitly reports
-the incomplete fixture and verifies the refusal. The Windows CI job obtains
-the missing runtime from the installed Visual Studio redist tree, obtains
-the pinned GDAL package, and loads the staged GDAL DLL. Other native jobs
-load the tiny committed fixtures for the matching architecture.
+Both operation failures and check findings carry structured diagnostics;
+inspect `CheckReport.success` as well as its findings.
+`Plan::to_json`, `Plan::from_json` and `Plan::save` expose the same saved
+plan format as the CLI. See the [API/CLI contract](../specs/001-libferry-v1/contracts/api-cli.md).
 
-Local Linux/arm64 Docker and macOS/arm64 verification used the real cached
-GDAL 3.13.3.580 inputs. The Linux-produced and native-produced macOS
-bundles each contain 70 arm64 dylibs (69 renamed with `-test`); all 70
-passed native `codesign -v`, and loading `libgdal.39.dylib` with Python
-`ctypes` from a different working directory returned `3.13.3` from
-`GDALVersionInfo(b"RELEASE_NAME")`. The original Linux-produced Windows bundle
-contained 59 DLLs (53 renamed, 54 LIEF rebuilds, 5 unchanged including
-signed redistributable/ODBC DLLs). A separate shorter-name real Windows
-bundle contained 59 DLLs (1 renamed, 5 in-place edits, 54 unchanged).
-Both passed standalone check. The subsequent PE name-placement correction
-revalidated the real 59-DLL closure with suffix `-maxrev` and no rebuilds
-(see below). Native Windows loading and every hosted CI matrix leg
-remain required **before release**;
-these have not yet been run locally or published to GitHub.
+## Presets and config
 
-The Linux/arm64 container also staged the 69-library renamed Linux/arm64
-GDAL closure, checked it, and loaded it with Python ctypes from `/`,
-returning `3.13.3`. The complete macOS-host cached-package suffix run measured:
+Use `--preset nuget`, `jni`, `macos-app`, `appdir`, or `flat` on both
+plan and check (a path selects a custom preset). Strict TOML schema v1
+merges preset → config file → explicit CLI flags; scalar/list values replace
+and tables merge. Config paths resolve relative to that file; no templating
+or implicit environment lookup. The [config contract](../specs/001-libferry-v1/contracts/config.md)
+lists all fields.
 
-| RID | Bundled | Renamed | PE in-place | PE appended | PE padding | PE rebuild | Mach-O signed |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| linux-x64 | 69 | 68 | — | — | — | — | — |
-| linux-arm64 | 69 | 68 | — | — | — | — | — |
-| osx-x64 | 74 | 73 | — | — | — | — | 74 |
-| osx-arm64 | 70 | 69 | — | — | — | — | 70 |
-| win-x64 | 59 | 53 | 0 | 54 | 0 | 0 | — |
-
-For the corrected Windows run (`-maxrev`), total input bytes were
-101,898,688 and output bytes 101,926,848 (+28,160 bytes, about 0.028%).
-53 files grew by 512 bytes and only `gdal.dll` grew by 1,024 bytes
-(664 bytes of distinct name strings, aligned to 1,024). The earlier
-`-test` rebuild run grew by 3,570,176 bytes, including 111,616 bytes
-for `gdal.dll`. The new 59-file bundle passed plan/apply/check, LIEF
-fresh-parsing verification and independent LLVM objdump checks of every
-normal import name against the saved plan. The five unchanged signed
-files also matched their original SHA-256 digests.
-
-No 3.13.3.653-or-later Windows package existed in the local NuGet cache.
-Instead, the actual gdal.netcore C# `PeImportRenamer.cs` was executed
-read-only against separate copies of the same 3.13.3.580 inputs using
-the exact saved rename decisions. All 59 Rust outputs from both macOS and Linux/arm64 Docker were
-**byte-for-byte identical** to the C# outputs, including every section
-table; the new
-`.dllname` raw sizes for `gdal.dll`, `arrow-maxrev.dll` and
-`libcurl-maxrev.dll` were 1,024, 512 and 512 bytes respectively.
-The focused fixtures separately prove the fitting, no-header-room padding,
-overlay-preservation and last-resort rebuild paths.
-
-The real Windows suffix bundle preserved the five original certificate
-tables (signed VC/ODBC DLLs) without changing their bytes. A separate test
-of the cached signed `vcruntime140.dll` verified an unchanged copy, refusal
-without consent, and explicitly consented in-place identity edit with the
-certificate table removed and original cache bytes unchanged. For the
-local Windows closure the single absent OpenMP runtime came from the
-[official Microsoft VC 2022 x64 redist](https://aka.ms/vs/17/release/vc_redist.x64.exe) 14.44.35211 (the extracted
-`vcomp140.dll` SHA-256 was
-`55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164`).
-The redist binary is not tracked in this repository or distributed with its fixtures.
-
-### Validation of package and application presets (US4)
-
-Use `--preset nuget` (or `jni`, `macos-app`, `appdir`) on both plan and
-standalone check. `--preset` also accepts a path to a custom schema-v1 TOML
-preset. A separate `--config` file overrides defaults and supplies explicit
-resources and plugins. Extra destinations are relative to the **bundle root**,
-not interpolated or relative to the preset's data/plugin directory. Provide
-the same extra mappings to check so it can distinguish resources from native
-members without reading original source files. For example, with an existing
-source SDK, a separate work directory, and a NuGet extra config:
+For NuGet staging, a config file can declare explicit resource and plugin
+mappings. Destinations are relative to the bundle root, not the preset's
+data/plugin directory. For example, `extras.toml`:
 
 ```toml
 schema_version = 1
@@ -217,7 +116,13 @@ libferry check --target linux-arm64 --preset nuget --config "$WORK/extras.toml" 
   --output "$WORK/nuget-moved"
 ```
 
-For the custom example, save these literal directories in `custom.toml`:
+Supply the same extra mappings at check time: data is copied unchanged and
+native plugin extras are additional public seeds, recursively resolved.
+Use the JNI preset for a jar's native directory, the macOS app preset for
+Contents/MacOS and Frameworks, and AppDir for usr/bin and usr/lib. Add
+Info.plist, resources or AppRun as explicit extras; build the archive
+yourself. To use a custom preset, save the following as `custom.toml` and
+pass `--preset "$WORK/custom.toml"` instead of `--preset nuget`:
 
 ```toml
 schema_version = 1
@@ -232,49 +137,218 @@ data_dir = "package/share"
 ids = ["linux-gnu"]
 ```
 
+## Supported edit limits
+
+- ELF targets are glibc only (default minimum 2.35); no host library lookup.
+  Paths use explicit mappings and `$ORIGIN` rather than guessing distribution
+  values for `$LIB` or `$PLATFORM`. See [policy provenance](policies.md).
+- PE uses case-insensitive names and a flat loading directory. VC runtime
+  DLLs come from explicit roots. Fitting import, delay-import and export
+  identity names are patched in place; longer names use a single read-only
+  `.dllname` section or existing read-only section padding, then a supported
+  LIEF rebuild as the last resort. Longer delay imports require direct
+  placement (not a rebuild). Bound tables, old-style VA/bound delay imports,
+  managed PE, path-based DLL imports and non-ASCII edited PE names are
+  unsupported. Signed edits require `--allow-pe-signature-loss`; unchanged
+  signed PE files are copied byte-identically. There is no Authenticode
+  re-signing.
+- Mach-O selects one thin slice. For `@executable_path` references from a
+  library-only seed, provide `executable_context`; map target absolute
+  paths using `path_mappings`. Direct `@loader_path` references use the
+  loaded file's directory. The default style uses `@loader_path`; optional
+  layout `macho_identity_style = "rpath"` uses `@rpath` and relative
+  LC_RPATH. Absent weak imports warn. Edits/signing need sufficient
+  load-command space (use padded inputs). Modified or unsigned images are
+  ad-hoc signed and verified via apple-codesign, not native utilities.
+  This checks embedded CodeDirectory integrity, not Developer-ID trust,
+  notarization or whole-app resource sealing.
+- Dynamic runtime-generated loader names cannot be discovered statically;
+  supply those entry/plugin seeds explicitly. Native loading is a separate
+  test of trusted binaries; standalone check is not proof of runtime behavior.
+
+## Local and CI validation
+
 ```sh
-libferry plan --target linux-arm64 --preset "$WORK/custom.toml" \
-  --seed "$FIXTURE/liba.so" --search-root "$FIXTURE" \
-  --output "$WORK/custom" --plan-file "$WORK/custom.json"
-libferry apply --plan-file "$WORK/custom.json"
-mv "$WORK/custom" "$WORK/custom-moved"
-libferry check --target linux-arm64 --preset "$WORK/custom.toml" \
-  --output "$WORK/custom-moved"
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked -- --nocapture
+cargo build --workspace --locked
 ```
 
-Add a `--config` with a `kind = "plugin"` extra to discover an otherwise
-unreferenced native plugin and its dependencies; data extras are copied
-unchanged.
+For Linux arm64 on macOS, use Docker with serial builds to limit LIEF link
+memory. This example mounts only the project; optional GDAL cache tests skip
+unless the cache is mounted read-only as described below.
 
-Local validation used the cached GDAL **3.13.3.580** native libraries, seeding
-the GDAL entry and the four C# wrappers, preserving their names and using
-`-maxrev` for other libraries (with libgomp kept on Linux). Each output was
-moved before a standalone check and native load:
+```sh
+docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work \
+  -e CARGO_HOME=/work/target/linux-cargo \
+  -e CARGO_TARGET_DIR=/work/target/linux-target rust:1-bookworm \
+  cargo test --workspace --locked -j1 -- --nocapture
+```
 
-| Preset / target | Staged native / data files | Result after relocation |
-|---|---:|---|
-| NuGet linux-arm64 | 73 / 1 (67 suffixed) | Check passed; Docker `GDALVersionInfo("RELEASE_NAME")` returned 3.13.3 |
-| NuGet osx-arm64 | 75 / 1 (70 suffixed; 75 signed) | Check passed; native `GDALVersionInfo("RELEASE_NAME")` returned 3.13.3 |
-| macos-app osx-arm64 | 4 / 1 | `Contents/MacOS/fixture` ran; Frameworks closure, Info.plist bytes and individual signatures verified |
-| appdir linux-arm64 | 4 / 1 | `usr/bin/fixture` and explicit AppRun ran in Docker; AppRun bytes unchanged |
-| JNI osx-arm64 | 3 / 0 | Extracted `natives/osx-arm64/liba.dylib` loaded and `fixture_a()` returned 42; internal dylibs content-hash renamed |
-| Custom linux-arm64 | 3 / 1 | Plugin in `package/plugins`, dependency in `package/lib`, exact data in `package/share`; Docker `fixture_a()` returned 42 |
+CI uses all five matching native runners. The tiny committed trusted
+fixtures need no generator at test time; regenerate with Zig 0.15.2
+and lipo (`crates/libferry/tests/fixtures/build.sh`). Tests include
+cross-format static preparation, relocated native fixture loads, bad edits,
+drift, unsafe destinations, identity mismatch and preset layouts/extras.
 
-Both NuGet outputs retained the actual nested
-`runtimes/RID/native/maxrev.gdal.core.libshared/proj.db` bytes;
-`cmp` succeeded and both SHA-256 digests were
+The optional real GDAL tests read cached NuGet version **3.13.3.580**
+from `~/.nuget/packages/maxrev.gdal.*runtime*/3.13.3.580/runtimes/RID/native`
+for all five RIDs. The test output explicitly reports absent cache skips
+when run with `--nocapture`. In Docker mount
+`-v "$HOME/.nuget/packages:/root/.nuget/packages:ro"` before the image.
+The cached Windows package lacks `vcomp140.dll`; if available, set
+`LIBFERRY_TEST_REDIST_ROOT` to a separate trusted x64 VC redistributable
+directory (mount it read-only in Docker). Otherwise the test checks the
+required missing-import refusal and skips the full Windows closure.
+Windows CI obtains the pinned GDAL fixture and the redist from Visual
+Studio, then loads the bundled GDAL DLL. Never modify the cache.
+
+### Compare GDAL staging against package output
+
+Using the developer-only Python LIEF tool (no input download or writes):
+
+```sh
+python3 -m venv target/compare-venv
+target/compare-venv/bin/pip install lief
+target/compare-venv/bin/python scripts/compare-gdal.py \
+  "$WORK/nuget-moved/runtimes/linux-arm64/native" "$SDK"
+```
+
+Both arguments are the actual native directories, not archive files or
+whole package roots. On Windows use the venv's `Scripts/python.exe`.
+The script compares relative file lists (including resources), matches exact
+names or the known `-maxrev` rename, and compares matched native binaries'
+DT_NEEDED/SONAME, Mach-O dylib load commands/install IDs by architecture,
+and PE normal/delay imports/export identities. It reports suffix changes
+by kind and other differences by name; it is a comparison, not a parity
+assertion, byte-content comparison or replacement for `libferry check`.
+
+For GDAL packaging, seed the GDAL entry and all four SWIG wrappers so their
+public names stay unchanged; keep `libgomp.so.*` on Linux. Map the nested
+`proj.db` as above. For CLI smoke tests stage trusted `gdalinfo` and
+`gdalsrsinfo` as additional executable seeds. For macOS, if a tool needs
+an abbreviated build-time name like `@rpath/libproj.25.dylib`, supply a
+separate search root with the native libraries and the matching symlink
+alias (never change the cached package).
+
+Run the existing gdal.netcore smoke tests on a matching native runner:
+
+- Linux x64/arm64, from the gdal.netcore checkout (binutils and Python
+  available): `EXPECTED_PROJ_VERSION=9.8.1 bash unix/unique-native-names.sh smoke "$NATIVE" "$TOOLS" "$PROJ_DATA"`.
+- macOS x64/arm64 (Xcode developer tools and Python):
+  `EXPECTED_PROJ_VERSION=9.8.1 bash osx/unique-native-names.sh smoke "$NATIVE" "$TOOLS" "$PROJ_DATA"`.
+  For both commands, set the expected PROJ version to the supplied build's
+  version (9.8.1 for this cache). `NATIVE` and `TOOLS` may be the same
+  staged directory; `PROJ_DATA` is the directory containing proj.db.
+- Windows x64: rebuild the local NuGet packages using the staged native
+  directory and select those packages in the upstream test projects, as in
+  its CI. Run
+  `dotnet test tests/MaxRev.Gdal.Core.Tests.XUnit/MaxRev.Gdal.Core.Tests.XUnit.csproj --filter "FullyQualifiedName~BinaryLoadingTests"`.
+  Use an isolated consumer, not the cached package directory. This includes
+  `Windows_LoadsUniquelyNamedBundledDlls` and projection/registration smoke
+  cases. The same full xUnit project contains Linux/macOS
+  `UniqueNativeNamesTests` for packaged managed consumers.
+
+### Local GDAL evidence
+
+Earlier local runs verified native GDAL 3.13.3 loads from moved Linux/arm64
+and macOS/arm64 suffix bundles and native `codesign -v` for individual
+dylibs. The PE correction produced a 59-DLL closure: all 59 outputs from
+macOS and Linux/arm64 were byte-identical to the upstream C#
+`PeImportRenamer.cs` with the same rename decisions. The 54 edited DLLs
+used the appended section (28,160 total extra bytes, about 0.028%);
+five original signed VC/ODBC files remained unchanged. The missing
+`vcomp140.dll` came from the official x64 VC redist 14.44.35211, SHA-256
+`55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164`,
+not a committed binary.
+
+The NuGet comparison in Phase 7 (LIEF Python 1.0.0, version 3.13.3.580
+baseline) found these grouped differences:
+
+| RID | Package / output files | Suffix-renamed files | Metadata suffix replacements | Other differences |
+|---|---:|---:|---|---|
+| linux-arm64 | 74 / 74 | 67 | 133 DT_NEEDED, 67 SONAME | None |
+| osx-arm64 | 76 / 76 | 70 | 217 load names, 70 install IDs | 5 public install IDs normalized: GDAL ABI filename and 4 wrappers changed from @rpath to @loader_path |
+| win-x64 | 70 / 64 | 53 | 112 normal imports, 53 export identities | 7 VC runtime files outside the static closure omitted, required vcomp140.dll added |
+
+Each output includes a nested proj.db; no unexplained matched dependency
+changes. Windows reference-only files were concrt140.dll, msvcp140_1.dll,
+msvcp140_2.dll, msvcp140_atomic_wait.dll, msvcp140_codecvt_ids.dll,
+vccorlib140.dll and vcruntime140_threads.dll. The Windows output passed
+standalone check but native loading is pending.
+
+The upstream `unique-native-names.sh smoke` scripts ran against fresh
+libferry-staged and moved NuGet-preset bundles of the cached runtime plus
+the two cached CLI tools: Linux arm64 Docker and macOS arm64 native passed.
+Both loaded GDAL 3.13.3 with 214 drivers and only bundled PROJ 9.8.1,
+ran `gdalinfo --version` and resolved EPSG:4326 with `gdalsrsinfo`.
+The Linux smoke loaded 70 bundled libraries; macOS loaded 72 dylibs.
+
+Earlier moved preset tests staged 73 native + 1 data (Linux NuGet),
+75 + 1 (macOS NuGet), 4 + 1 (.app and AppDir), 3 + 0 (JNI) and 3 + 1
+(custom). Trusted fixture loads and the data-byte checks passed. Both
+NuGet proj.db copies matched the original SHA-256
 `757fb871cfd6192c3e246967e179873f8372f89fcd6cacc2878c895e86d1a194`.
-The `.app` smoke executed directly from the moved bundle; native codesign
-verified the four individual Mach-O files outside the app resource-seal
-context. App-wide resource sealing is explicitly out of scope for v1
-(the native executable verifier inside a .app with Info.plist expects that
-seal); libferry signs and verifies each Mach-O, not the enclosing app.
-No nupkg, jar or AppImage archive is produced by libferry.
+The .app executable ran before verification of individual Mach-O signatures
+outside the app resource-seal context; no app-wide seal is provided.
 
-Final local Phase 6 gates: fmt and clippy (warnings denied) passed and all
-62 workspace test cases reported success on macOS arm64 and Linux arm64
-Docker (conditional cache/platform skips still apply). The Docker run
-used `cargo test --workspace --locked -j1` to avoid the memory limit during
-parallel LIEF linking; the actual cached Linux GDAL load was tested
-separately as above. Native Windows and the hosted five-job CI matrix
-remain pre-release gates.
+## Release
+
+After all native CI jobs pass on the reviewed commit, manually dispatch
+[release.yml](../.github/workflows/release.yml). It builds locked release
+CLI binaries on all five native runners with ordinary lief-build download
+and CI cache. Each artifact `libferry-RID` contains
+`libferry-RID.tar.gz` (the executable, both project license texts, third-party
+licenses/notices and policy provenance) and `libferry-RID.tar.gz.sha256`.
+Verify the checksum with `sha256sum -c` or `shasum -a 256 -c` before
+extracting. Refresh the dependency license inventory when the lockfile or
+linked native dependencies change. No crates.io, Homebrew or automatic
+GitHub release publication; release requires maintainer approval.
+
+### Final local v1 gates
+
+| Host | fmt | Clippy (warnings denied) | Tests | Locked build |
+|---|---|---|---|---|
+| macOS arm64, Rust 1.100.1 | pass | pass | 62 passed, 0 failed | pass |
+| Linux arm64 Docker, Rust 1.100.1, `-j1` | pass | pass | 62 passed, 0 failed | pass |
+
+Both hosts mounted/read all five cached GDAL runtimes and used the separate
+trusted VC redist root; there were no optional GDAL package or full-closure
+skips. Native-only tests still select the matching host (e.g. ELF
+load tests skip on macOS and Windows loading is compiled for Windows).
+The quickstart verified repeat plans byte-identical, flat/suffix/hash
+and keep decisions, moved ELF native loads with original roots removed,
+existing-output and stale-source refusals, missing dependency failure,
+cross-format tests, all presets and the comparisons above. Docker
+actionlint 1.7.11 accepted both CI and release workflows.
+
+The local osx-arm64 release dry run built the locked optimized CLI and
+executed the same packaging step as the workflow. The artifact
+`libferry-osx-arm64` contains `libferry-osx-arm64.tar.gz` and
+`libferry-osx-arm64.tar.gz.sha256`. Its archive SHA-256 was:
+
+```text
+c4304cd9c29de30cc0f912e4f3017e70b4c26516de94e65651bef52f2f8a5325
+```
+
+Checksum verification, extraction, `libferry --version` (0.1.0) and
+byte comparisons of the included project licenses, third-party notices
+and policy provenance/license files passed. The extracted CLI's SHA-256
+was `5a28212bc28d889d2ab5ab5d58701e293459afed9ab2ed2f5b9035dd48780b39`.
+
+The final YAGNI sweep removed a redundant private ELF-only dispatch
+guard, duplicate Mach-O executable-context fallback and repeated PE VC
+runtime lookup (8 net Rust lines removed). Existing schema fields remain
+because they are part of the specified configuration/plan contract.
+The library has 4,614 Rust source and 2,714 Rust integration-test lines;
+the CLI has 254 source and 275 test lines (excluding fixture data and
+generator).
+
+**Pending before the first release:** this repository has no remote yet.
+Run all five hosted CI jobs, including native Windows LoadLibrary for the
+PE edit paths and real GDAL; run the upstream smoke on native Linux x64,
+macOS x64 and Windows x64; run the manually dispatched release workflow
+on all five native runners and verify all produced archives and their
+notices/checksums (only osx-arm64 has a local dry run); obtain maintainer
+approval before publishing.

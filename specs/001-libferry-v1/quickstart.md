@@ -1,6 +1,8 @@
 # Quickstart and validation guide (post-implementation)
 
-Future runbook — no implementation yet. Use only trusted fixtures in load tests.
+This runbook uses the implemented v1 workspace. Use only trusted fixtures
+in load tests. See [usage](../../docs/usage.md) for local evidence and
+pending first-release gates.
 
 ## Build
 
@@ -13,15 +15,16 @@ cargo build --workspace --locked
 cargo test --workspace --locked
 ```
 
-Pin rust-toolchain.toml to 1.100.1. Use ordinary lief-build download (CI caches
+The workspace pins Rust 1.100.1. Use ordinary lief-build download (CI caches
 build dependencies/output); if the developer already has LIEF locally,
 LIEF_RUST_PRECOMPILED is an optional environment override, not a setup script.
-Linux arm64 local Docker path, once the workspace and fixtures exist:
+Linux arm64 local Docker path:
 
 ```sh
 docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work \
-  -e CARGO_TARGET_DIR=/tmp/libferry-target rust:1-bookworm \
-  cargo test -p libferry --locked --test elf --test rename
+  -e CARGO_HOME=/work/target/linux-cargo \
+  -e CARGO_TARGET_DIR=/work/target/linux-target rust:1-bookworm \
+  cargo test -p libferry --locked -j1 --test elf --test rename
 ```
 
 CI runs on
@@ -31,11 +34,12 @@ native Linux x64/arm64, macOS arm64/x64 and Windows x64.
 
 The single fixture generator at crates/libferry/tests/fixtures/build.sh
 produces small trusted ELF/PE/Mach-O binaries once (zig cc cross targets,
-lipo for fat input); normal tests use committed fixtures. Let FIXTURE be a
-Linux-arm64 fixture directory with A → B → C, WORK a temporary parent outside
-it. With target/debug/libferry on PATH:
+lipo for fat input); normal tests use committed fixtures. With
+target/debug/libferry on PATH:
 
 ```sh
+FIXTURE="$PWD/crates/libferry/tests/fixtures/binaries/linux-arm64"
+WORK="$(mktemp -d)"
 libferry plan --target linux-arm64 --seed "$FIXTURE/liba.so" \
   --search-root "$FIXTURE" --output "$WORK/bundle" --plan-file "$WORK/plan.json"
 libferry apply --plan-file "$WORK/plan.json"
@@ -45,15 +49,16 @@ libferry check --target linux-arm64 --output "$WORK/moved"
 
 Expect A/B/C, excluded system edge, relative paths and no input edits. Repeat
 plan before apply to compare bytes; apply with drifted source or existing
-output must fail. Repeat with new output + --rename suffix --suffix=-maxrev,
+output must fail (copy the fixture before deliberately changing a source).
+Repeat with new output + --rename suffix --suffix=-maxrev,
 then --rename hash and --keep; actual filenames/references/identity must agree.
-Run cargo test -p libferry --test elf --test rename; run the ELF load fixture
+Run cargo test -p libferry --locked --test elf --test rename; run the ELF load fixture
 on Linux (native CI or local Docker), with no original search roots.
 Delete a required dependency and check failure.
 
 ## Cross-format and real binaries
 
-cargo test -p libferry --test pe --test macho --test gdal -- --nocapture. Exercise PE
+cargo test -p libferry --locked --test pe --test macho --test gdal -- --nocapture. Exercise PE
 normal/delay imports, in-place/fallback, Windows native load and signed
 refusal/consent using available signed cached fixture; Mach-O signing,
 fat input selection for requested architecture and native selected output
@@ -66,7 +71,7 @@ to temp; if package absent, emit skip message (visible with --nocapture). No fix
 
 ## Presets and extras
 
-cargo test -p libferry --test presets; exercise four built-ins and custom
+cargo test -p libferry --locked --test presets; exercise four built-ins and custom
 data preset. Pass --preset NAME --config FILE, with explicit plugin and data
 mappings, then apply and check with matching config and actual output.
 Use new output for every plan; verify literal layout, plugin closure and
@@ -81,7 +86,8 @@ explain intended rename/layout differences. Run existing gdal.netcore
 native load/smoke tests for each available RID as described in docs/usage.md.
 No upstream checkout/build pinning or automated real-input gate.
 
-Run cargo fmt --all -- --check, cargo clippy --workspace --all-targets --locked
--- -D warnings, cargo test --workspace --locked. Confirm native CI loads pass
+Run cargo fmt --all --check, cargo clippy --workspace --all-targets --locked
+-- -D warnings, cargo test --workspace --locked, cargo build --workspace --locked.
+Confirm native CI loads pass
 and five CLI release artifacts have checksums, both licenses and notices.
 Never publish without maintainer approval.

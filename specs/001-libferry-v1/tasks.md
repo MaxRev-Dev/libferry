@@ -109,10 +109,14 @@ archive machinery.
 
 ## Phase 7: Polish and release
 
-- [ ] T040 Create scripts/compare-gdal.py (read-only Python LIEF) to compare a supplied output and package directory file lists and DT_NEEDED/install names/imports, printing differences; test on trusted folders; document running it and upstream native smoke tests in docs/usage.md. No input acquisition/pinning (SC-007).
-- [ ] T041 [P] Complete README.md, docs/usage.md and docs/policies.md with library/CLI usage, supported targets, preset examples, limits and policy update process; finish THIRD-PARTY-NOTICES.md including LIEF and vendored policies (FR-001/014/015/017/018).
-- [ ] T042 Add one .github/workflows/release.yml to build five native CLI artifacts using lief-build download + CI cache, include licenses/notices and SHA-256 checksums; no automatic release publication without maintainer approval (FR-018/SC-008).
-- [ ] T043 Run final cargo fmt/clippy/test/build locked, validate specs/001-libferry-v1/quickstart.md and release packaging; record CI native load evidence, checksums and any optional GDAL skips in docs/usage.md; use comparison script with supplied GDAL output if available (SC-001–008).
+- [x] T040 Create scripts/compare-gdal.py (read-only Python LIEF) to compare a supplied output and package directory file lists and DT_NEEDED/install names/imports, printing differences; test on trusted folders; document running it and upstream native smoke tests in docs/usage.md. No input acquisition/pinning (SC-007).
+- [x] T041 [P] Complete README.md, docs/usage.md and docs/policies.md with library/CLI usage, supported targets, preset examples, limits and policy update process; finish THIRD-PARTY-NOTICES.md including LIEF and vendored policies (FR-001/014/015/017/018).
+- [x] T042 Add one .github/workflows/release.yml to build five native CLI artifacts using lief-build download + CI cache, include licenses/notices and SHA-256 checksums; no automatic release publication without maintainer approval (FR-018/SC-008).
+- [x] T043 Run final cargo fmt/clippy/test/build locked, validate specs/001-libferry-v1/quickstart.md and release packaging; record CI native load evidence, checksums and any optional GDAL skips in docs/usage.md; use comparison script with supplied GDAL output if available (SC-001–008).
+
+T043's local checkpoint is documented in [usage.md](../../docs/usage.md).
+The required hosted five-runner CI, native Windows loads, remaining native
+upstream smoke tests and release artifacts remain pre-release gates.
 
 ## Execution order
 

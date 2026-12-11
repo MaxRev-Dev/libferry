@@ -74,3 +74,20 @@ override them, and custom configurations can remove the overlay entirely
 by selecting just linux-gnu. No host library presence is inferred or
 checked, and no data is fetched at runtime. Use on intended AppImage
 desktop distributions, not as a generic Linux dependency availability guarantee.
+
+## Updating policy data
+
+1. Choose an exact upstream version or commit and record the source URL,
+   SHA-256 and license. Download for review only; never fetch policies at
+   runtime.
+2. Review changes against the target loader contract. Keep mandatory
+   glibc/loader and Windows API-set/KnownDLL rules non-overridable;
+   soft exclusions are assumptions that consumers can override with
+   `[policy]` include/exclude basename globs.
+3. Update the appropriate versioned TOML under
+   `crates/libferry/data/policies/`, its retained upstream notice, this
+   provenance document and the third-party inventory. Do not silently
+   expand a policy to cover dependencies that merely exist on the host.
+4. Run the focused contract, format, preset, and optional cached GDAL
+   tests, then the native CI matrix. Regenerate saved plans if policy
+   decisions change.
