@@ -82,10 +82,9 @@ def compare(output, package):
           f"matched={len(pairs)}, -maxrev renames={len(renamed)}")
     if renamed:
         print(f"Renamed package files: {', '.join(sorted(renamed))}")
-    for label, paths in [
-        ("Package only", reference.keys() - pairs.keys()),
-        ("Output only", actual.keys() - pairs.values()),
-    ]:
+    package_only = reference.keys() - pairs.keys()
+    output_only = actual.keys() - pairs.values()
+    for label, paths in [("Package only", package_only), ("Output only", output_only)]:
         print(f"{label} ({len(paths)}): {', '.join(sorted(paths)) or '-'}")
 
     groups, other = Counter(), defaultdict(list)
@@ -109,18 +108,21 @@ def compare(output, package):
         print(f"  {direction} {kind} {name}: {', '.join(files)}")
     if not other:
         print("  none")
+    return bool(package_only or output_only or other)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="libferry output native directory")
     parser.add_argument("package", type=Path, help="reference package native directory")
+    parser.add_argument("--allow-differences", action="store_true", help="report differences without failing")
     args = parser.parse_args()
     try:
-        compare(args.output, args.package)
+        differences = compare(args.output, args.package)
+        return int(differences and not args.allow_differences)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"comparison failed: {error}\n")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
