@@ -71,6 +71,9 @@ impl Rename {
     fn apply(&mut self, patch: RenamePatch) {
         if let Some(value) = patch.mode {
             self.mode = value;
+            if value != RenameMode::Suffix && patch.suffix.is_none() {
+                self.suffix = None;
+            }
         }
         if let Some(value) = patch.suffix {
             self.suffix = Some(value);

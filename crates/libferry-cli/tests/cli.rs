@@ -244,6 +244,55 @@ fn suffix_flag_implies_mode_and_conflicting_modes_are_rejected() {
 }
 
 #[test]
+fn explicit_rename_mode_overrides_config_suffix() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let config = root.join("config.toml");
+    fs::write(
+        &config,
+        "schema_version = 1\n[rename]\nmode = 'suffix'\nsuffix = '-cfg'\n",
+    )
+    .unwrap();
+    for mode in ["none", "hash"] {
+        let plan_file = root.join(format!("{mode}.json"));
+        success(&[
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&fixture.join("liba.so")),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&root.join(mode)),
+            "--plan-file",
+            s(&plan_file),
+            "--config",
+            s(&config),
+            "--rename",
+            mode,
+        ]);
+        let plan = libferry::Plan::from_json(&fs::read_to_string(plan_file).unwrap()).unwrap();
+        assert_eq!(plan.config.rename.suffix, None);
+        let dependency = plan
+            .files
+            .iter()
+            .find(|f| f.source.ends_with("libb.so.1"))
+            .unwrap();
+        let expected = if mode == "none" {
+            "libb.so.1".into()
+        } else {
+            format!("libb-{}.so.1", &dependency.sha256[..16])
+        };
+        assert_eq!(dependency.destination, expected);
+    }
+}
+
+#[test]
 fn cli_accepts_builtin_and_custom_preset_paths() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
