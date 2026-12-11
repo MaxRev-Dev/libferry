@@ -58,6 +58,28 @@ fn binary_error(path: &Path, target: Target, message: impl Into<String>) -> Erro
     error
 }
 
+// LIEF's file-writing APIs return no status. Build the bytes explicitly
+// and use Rust IO so a failed write is not misreported as a parse mismatch.
+fn write_lief_result(path: &Path, target: Target, bytes: Vec<u8>) -> Result<()> {
+    let format = match target.format() {
+        BinaryFormat::Elf => "ELF",
+        BinaryFormat::MachO => "Mach-O",
+        BinaryFormat::Pe => "PE",
+    };
+    let error = |message: &str| binary_error(path, target, format!("write {format}: {message}"));
+    if fs::metadata(path)
+        .map_err(|e| error(&e.to_string()))?
+        .permissions()
+        .readonly()
+    {
+        return Err(error("staged file is read-only"));
+    }
+    if bytes.is_empty() {
+        return Err(error("LIEF returned no output bytes"));
+    }
+    fs::write(path, bytes).map_err(|e| error(&e.to_string()))
+}
+
 fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
     if path.to_str().is_none() {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
@@ -432,7 +454,7 @@ impl EditingBackend for LiefBackend {
                 binary.add_dynamic_entry(&RunPath::new(&paths.join(":")));
             }
         }
-        binary.write(staged);
+        write_lief_result(staged, target, binary.write_to_bytes())?;
         let reparsed = parse(staged, target)?;
         let mut actual = inspect_binary(&reparsed, staged, target)?;
         for import in expected.imports.iter_mut().chain(&mut actual.imports) {
@@ -964,7 +986,7 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
             ));
         }
     }
-    binary.write(path);
+    write_lief_result(path, target, binary.write_to_bytes())?;
     let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
     let actual = inspect_macho(&actual_binary, actual_fat, path, target)?;
     expected.signature = actual.signature;

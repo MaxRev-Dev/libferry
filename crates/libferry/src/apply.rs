@@ -74,6 +74,21 @@ pub fn apply(plan: &Plan) -> Result<()> {
         if file.kind == FileKind::Data {
             continue;
         }
+        // Package caches frequently contain read-only files. Work only on
+        // the staging copy, preserving its other permission bits (including
+        // execute bits), and give its owner permission to edit it.
+        let mut permissions = fs::metadata(&staged)
+            .map_err(|e| io_error("inspect staged permissions", &staged, e))?
+            .permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(permissions.mode() | 0o200);
+        }
+        #[cfg(windows)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&staged, permissions)
+            .map_err(|e| io_error("make staged native file writable", &staged, e))?;
         let original = resolve::inspect(&plan.config, &staged)?;
         if original.role != file.role
             && !(file.role == FileRole::Plugin && original.role == FileRole::Library)

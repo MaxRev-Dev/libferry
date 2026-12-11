@@ -498,3 +498,57 @@ fn glibc_policy_is_architecture_aware_within_reviewed_floor() {
     fs::write(&path, bytes).unwrap();
     assert!(plan(&ws.config).is_err());
 }
+
+#[test]
+fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
+    use libferry::config::RenameMode;
+    let mut ws = Workspace::new(Target::LinuxArm64, "fixture");
+    ws.config.rename.mode = RenameMode::Suffix;
+    ws.config.rename.suffix = Some("-test".into());
+    let snapshot = ws.snapshot();
+    for (path, _) in &snapshot {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+    let bundle = plan(&ws.config).unwrap();
+    apply(&bundle).unwrap();
+    assert!(check(&ws.config).unwrap().success);
+    for (path, _) in &snapshot {
+        assert!(fs::metadata(path).unwrap().permissions().readonly());
+    }
+    assert_eq!(ws.snapshot(), snapshot);
+    for file in &bundle.files {
+        let permissions = fs::metadata(ws.config.output.join(&file.destination))
+            .unwrap()
+            .permissions();
+        assert!(!permissions.readonly());
+        #[cfg(unix)]
+        if file.role == libferry::model::FileRole::Executable {
+            use std::os::unix::fs::PermissionsExt;
+            assert_ne!(permissions.mode() & 0o100, 0);
+        }
+    }
+}
+
+#[test]
+fn backend_reports_read_only_write_error_before_metadata_verification() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    let path = ws.input("liba.so");
+    let bytes = fs::read(&path).unwrap();
+    let mut permissions = fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&path, permissions).unwrap();
+    let error = LiefBackend
+        .edit(
+            &path,
+            ws.config.target,
+            &Edits {
+                lookup_paths: Some(vec!["$ORIGIN".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("write ELF"), "{error}");
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
