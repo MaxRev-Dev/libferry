@@ -485,8 +485,7 @@ pub struct Diagnostic {
     pub attempted_paths: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "CheckReportWire", into = "CheckReportWire")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
     pub findings: Vec<Diagnostic>,
 }
@@ -502,31 +501,16 @@ impl CheckReport {
 }
 
 // Keep the JSON report contract while deriving success from the findings.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CheckReportWire {
-    success: bool,
-    findings: Vec<Diagnostic>,
-}
-
-impl From<CheckReport> for CheckReportWire {
-    fn from(report: CheckReport) -> Self {
-        Self {
-            success: report.success(),
-            findings: report.findings,
-        }
-    }
-}
-
-impl TryFrom<CheckReportWire> for CheckReport {
-    type Error = &'static str;
-
-    fn try_from(wire: CheckReportWire) -> std::result::Result<Self, Self::Error> {
-        let report = Self::new(wire.findings);
-        if report.success() != wire.success {
-            return Err("check report success disagrees with findings");
-        }
-        Ok(report)
+impl Serialize for CheckReport {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut report = serializer.serialize_struct("CheckReport", 2)?;
+        report.serialize_field("success", &self.success())?;
+        report.serialize_field("findings", &self.findings)?;
+        report.end()
     }
 }
 

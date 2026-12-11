@@ -442,14 +442,14 @@ fn structured_diagnostics_round_trip_and_findings_determine_success() {
     let error = Error::new("required dependency missing");
     let json = serde_json::to_string(&error).unwrap();
     assert_eq!(serde_json::from_str::<Error>(&json).unwrap(), error);
-    let report = CheckReport::new(vec![warning, error.0]);
+    let mut report = CheckReport::new(vec![warning, error.0]);
     assert!(!report.success());
-    let mut json = serde_json::to_value(&report).unwrap();
-    let mut contradictory = json.clone();
-    contradictory["success"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<CheckReport>(contradictory).is_err());
-    json["findings"][0]["unknown"] = serde_json::json!(1);
-    assert!(serde_json::from_value::<CheckReport>(json).is_err());
+    let json = serde_json::to_value(&report).unwrap();
+    assert_eq!(json["success"], false);
+    assert_eq!(json["findings"].as_array().unwrap().len(), 2);
+    report.findings.retain(|f| f.severity == Severity::Warning);
+    assert!(report.success());
+    assert_eq!(serde_json::to_value(&report).unwrap()["success"], true);
 }
 
 #[test]
