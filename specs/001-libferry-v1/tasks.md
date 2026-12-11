@@ -55,10 +55,10 @@ apply, move output, standalone check, native trusted fixture load at glibc floor
 **Independent Test**: On ELF fixture keep entry A, suffix/hash B/C, verify
 references, library identity and version records, then load moved bundle.
 
-- [ ] T020 [US2] Add failing suffix/hash/no-rename, keep and collision tests in crates/libferry/tests/rename.rs with versioned names and source digest hash; use existing fixture load (FR-011).
-- [ ] T021 [US2] Implement rename map and config in crates/libferry/src/{plan,config}.rs; fixed suffix, original SHA-256 first 16 hex, keep patterns/entry names, rewrite every affected edge and identity (FR-005/011).
-- [ ] T022 [US2] Verify LIEF support for ELF version-dependency edits and implement all needed name/identity/version changes and fresh parse in crates/libferry/src/backend.rs; validate disk/identity consistency in crates/libferry/src/check.rs (FR-007/012/013).
-- [ ] T023 [US2] Wire CLI rename flags in crates/libferry-cli/src/main.rs and run crates/libferry/tests/rename.rs including trusted native Linux load; retain no-rename regression (SC-003).
+- [x] T020 [US2] Add failing suffix/hash/no-rename, keep and collision tests in crates/libferry/tests/rename.rs with versioned names and source digest hash; use existing fixture load (FR-011).
+- [x] T021 [US2] Implement rename map and config in crates/libferry/src/{plan,config}.rs; fixed suffix, original SHA-256 first 16 hex, keep patterns/entry names, rewrite every affected edge and identity (FR-005/011).
+- [x] T022 [US2] Verify LIEF support for ELF version-dependency edits and implement all needed name/identity/version changes and fresh parse in crates/libferry/src/backend.rs; validate disk/identity consistency in crates/libferry/src/check.rs (FR-007/012/013).
+- [x] T023 [US2] Wire CLI rename flags in crates/libferry-cli/src/main.rs and run crates/libferry/tests/rename.rs including trusted native Linux load; retain no-rename regression (SC-003).
 
 **Checkpoint**: Rename works on ELF, ready to extend PE/Mach-O.
 

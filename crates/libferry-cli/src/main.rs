@@ -4,8 +4,8 @@ use std::{
     process::ExitCode,
 };
 
-use clap::{Args, Parser, Subcommand};
-use libferry::config::{ConfigPatch, Preset, Seed};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use libferry::config::{ConfigPatch, Preset, RenameMode, RenamePatch, Seed};
 use libferry::model::Diagnostic;
 use libferry::{Config, Error, Plan, Result, Target, apply, check, plan};
 
@@ -26,6 +26,15 @@ enum Commands {
         seeds: Vec<PathBuf>,
         #[arg(long = "search-root")]
         search_roots: Vec<PathBuf>,
+        /// Rename internal bundled libraries, preserving entry/keep names.
+        #[arg(long, value_enum)]
+        rename: Option<CliRenameMode>,
+        /// Fixed hyphenated suffix (e.g. -maxrev) for suffix mode.
+        #[arg(long, allow_hyphen_values = true)]
+        suffix: Option<String>,
+        /// Basename glob exempt from renaming (repeatable).
+        #[arg(long = "keep")]
+        keep: Vec<String>,
         #[arg(long)]
         plan_file: PathBuf,
     },
@@ -43,6 +52,23 @@ enum Commands {
     },
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum CliRenameMode {
+    None,
+    Suffix,
+    Hash,
+}
+
+impl From<CliRenameMode> for RenameMode {
+    fn from(mode: CliRenameMode) -> Self {
+        match mode {
+            CliRenameMode::None => Self::None,
+            CliRenameMode::Suffix => Self::Suffix,
+            CliRenameMode::Hash => Self::Hash,
+        }
+    }
+}
+
 #[derive(Args)]
 struct Settings {
     #[arg(long)]
@@ -54,7 +80,12 @@ struct Settings {
     config: Option<PathBuf>,
 }
 
-fn configuration(settings: Settings, seeds: Vec<PathBuf>, roots: Vec<PathBuf>) -> Result<Config> {
+fn configuration(
+    settings: Settings,
+    seeds: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
+    rename: Option<RenamePatch>,
+) -> Result<Config> {
     let cwd = std::env::current_dir().map_err(|e| Error::new(format!("current directory: {e}")))?;
     let file = settings
         .config
@@ -86,6 +117,7 @@ fn configuration(settings: Settings, seeds: Vec<PathBuf>, roots: Vec<PathBuf>) -
                     .collect()
             }),
             search_roots: (!roots.is_empty()).then_some(roots),
+            rename,
             ..Default::default()
         },
         &cwd,
@@ -110,9 +142,22 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             settings,
             seeds,
             search_roots,
+            rename,
+            suffix,
+            keep,
             plan_file,
         } => {
-            let config = configuration(settings, seeds, search_roots).map_err(config_error)?;
+            let config = configuration(
+                settings,
+                seeds,
+                search_roots,
+                Some(RenamePatch {
+                    mode: rename.map(Into::into),
+                    suffix,
+                    keep: (!keep.is_empty()).then_some(keep),
+                }),
+            )
+            .map_err(config_error)?;
             if config.seeds.is_empty() {
                 return Err(config_error(Error::new(
                     "at least one --seed or configured seed is required",
@@ -145,7 +190,8 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Check { settings, json } => {
-            let config = configuration(settings, Vec::new(), Vec::new()).map_err(config_error)?;
+            let config =
+                configuration(settings, Vec::new(), Vec::new(), None).map_err(config_error)?;
             let report = check(&config).map_err(operation)?;
             if json {
                 let text = serde_json::to_string_pretty(&report)

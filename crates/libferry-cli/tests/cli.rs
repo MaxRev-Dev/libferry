@@ -119,3 +119,71 @@ fn cli_invalid_args_use_exit_two_and_failed_plan_writes_nothing() {
     assert!(!path.exists());
     assert!(!output.exists());
 }
+
+#[test]
+fn cli_rename_flags_override_config_and_apply_saved_decisions() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let config = root.join("config.toml");
+    fs::write(
+        &config,
+        "schema_version = 1\n[rename]\nmode = 'hash'\nkeep = ['libb.so.*']\n",
+    )
+    .unwrap();
+    for mode in ["suffix", "hash", "none"] {
+        let bundle = root.join(mode);
+        let plan = root.join(format!("{mode}.json"));
+        let seed = fixture.join("liba.so");
+        let args = [
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&seed),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&plan),
+            "--config",
+            s(&config),
+            "--rename",
+            mode,
+            "--keep",
+            "libc-fixture.so.*",
+            "--keep",
+            "liba.so",
+        ];
+        if mode == "suffix" {
+            assert_eq!(invoke(&args).status.code(), Some(2), "suffix is required");
+            let mut args = args.to_vec();
+            args.extend(["--suffix=-maxrev"]);
+            success(&args);
+        } else {
+            success(&args);
+        }
+        let p = libferry::Plan::from_json(&fs::read_to_string(&plan).unwrap()).unwrap();
+        assert_eq!(p.config.rename.keep, ["libc-fixture.so.*", "liba.so"]);
+        let b = p
+            .files
+            .iter()
+            .find(|f| f.source.ends_with("libb.so.1"))
+            .unwrap();
+        let expected = match mode {
+            "suffix" => "libb-maxrev.so.1".into(),
+            "hash" => format!("libb-{}.so.1", &b.sha256[..16]),
+            _ => "libb.so.1".into(),
+        };
+        assert_eq!(b.destination, expected);
+        success(&["apply", "--plan-file", s(&plan)]);
+        assert!(bundle.join(expected).exists());
+        assert!(bundle.join("liba.so").exists());
+        assert!(bundle.join("libc-fixture.so.1").exists());
+        success(&["check", "--target", "linux-arm64", "--output", s(&bundle)]);
+    }
+}

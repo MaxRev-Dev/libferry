@@ -1,0 +1,4 @@
+FIXTURE_1.0 {
+    global: fixture_*;
+    local: *;
+};

@@ -79,6 +79,10 @@ impl Rename {
             self.keep = value;
         }
     }
+
+    pub(crate) fn keeps(&self, name: &str) -> bool {
+        self.keep.iter().any(|pattern| glob_matches(pattern, name))
+    }
 }
 
 /// A saved effective system exclusion rule.

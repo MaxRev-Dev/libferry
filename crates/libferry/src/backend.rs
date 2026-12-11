@@ -18,6 +18,7 @@ pub trait EditingBackend {
 
 use crate::model::{
     Abi, Architecture, BinaryFormat, Error, FileRole, Import, ImportKind, SignatureState,
+    VersionDependencyChange,
 };
 use lief::{
     elf::{
@@ -312,7 +313,7 @@ impl EditingBackend for LiefBackend {
     fn edit(&self, staged: &Path, target: Target, edits: &Edits) -> Result<()> {
         let mut binary = parse(staged, target)?;
         let original = inspect_binary(&binary, staged, target)?;
-        let expected = expected_metadata(original.clone(), edits)
+        let mut expected = expected_metadata(original.clone(), edits)
             .map_err(|e| binary_error(staged, target, e.to_string()))?;
         if original == expected && edits.version_dependencies.is_empty() {
             return Ok(());
@@ -323,6 +324,31 @@ impl EditingBackend for LiefBackend {
             symbols
         };
         let original_exports = exports(&binary);
+        // Compare the actual verneed records rather than their projection
+        // onto DT_NEEDED entries. Distinct aliases can become the same
+        // dependency name, in which case that projection repeats versions.
+        let version_records = |binary: &elf::Binary, changes: &[VersionDependencyChange]| {
+            let mut records: Vec<_> = binary
+                .symbols_version_requirement()
+                .map(|requirement| {
+                    let name = requirement.name();
+                    let name = changes
+                        .iter()
+                        .find(|change| change.old_name == name)
+                        .map(|change| change.new_name.clone())
+                        .unwrap_or(name);
+                    let mut auxiliary: Vec<_> = requirement
+                        .auxiliary_symbols()
+                        .map(|aux| (aux.name(), aux.hash(), aux.flags(), aux.other()))
+                        .collect();
+                    auxiliary.sort();
+                    (name, requirement.version(), auxiliary)
+                })
+                .collect();
+            records.sort();
+            records
+        };
+        let expected_versions = version_records(&binary, &edits.version_dependencies);
         for entry in binary.dynamic_entries() {
             match entry {
                 Entries::Library(mut library) => {
@@ -370,8 +396,14 @@ impl EditingBackend for LiefBackend {
         }
         binary.write(staged);
         let reparsed = parse(staged, target)?;
-        let actual = inspect_binary(&reparsed, staged, target)?;
-        if expected != actual || exports(&reparsed) != original_exports {
+        let mut actual = inspect_binary(&reparsed, staged, target)?;
+        for import in expected.imports.iter_mut().chain(&mut actual.imports) {
+            import.version_requirements.clear();
+        }
+        if expected != actual
+            || version_records(&reparsed, &[]) != expected_versions
+            || exports(&reparsed) != original_exports
+        {
             return Err(binary_error(
                 staged,
                 target,

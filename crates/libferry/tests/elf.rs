@@ -452,6 +452,11 @@ fn path_containing_needed_is_resolved_only_via_declared_target_context() {
             lib.set_name("/target/lib/libb.so.1");
         }
     }
+    for mut requirement in a.symbols_version_requirement() {
+        if requirement.name() == "libb.so.1" {
+            requirement.set_name("/target/lib/libb.so.1");
+        }
+    }
     a.write(ws.input("liba.so"));
     assert!(
         plan(&ws.config).is_err(),

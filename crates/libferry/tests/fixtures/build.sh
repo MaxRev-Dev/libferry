@@ -15,9 +15,11 @@ build_elf() {
     local out="$fixtures/binaries/$rid"
     mkdir -p "$out"
     zig cc -target "$target" -Os -s -shared -fPIC -DBUILD_C "$src" \
-        -Wl,-soname,libc-fixture.so.1 -o "$out/libc-fixture.so.1"
+        -Wl,-soname,libc-fixture.so.1 -Wl,--version-script,"$fixtures/chain.map" \
+        -o "$out/libc-fixture.so.1"
     zig cc -target "$target" -Os -s -shared -fPIC -DBUILD_B "$src" \
         "$out/libc-fixture.so.1" -Wl,-soname,libb.so.1 \
+        -Wl,--version-script,"$fixtures/chain.map" \
         -Wl,-rpath,"$build_path" -o "$out/libb.so.1"
     zig cc -target "$target" -Os -s -shared -fPIC -DBUILD_A "$src" \
         "$out/libb.so.1" -Wl,-soname,liba.so \

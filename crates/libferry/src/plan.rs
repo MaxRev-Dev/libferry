@@ -25,10 +25,7 @@ pub(crate) fn io_error(action: &str, path: &Path, error: std::io::Error) -> Erro
 pub(crate) fn require_flat(config: &Config) -> Result<()> {
     config.validate()?;
     if config.target.format() != BinaryFormat::Elf {
-        return Err(Error::new("only Linux ELF targets are supported by US1"));
-    }
-    if config.rename.mode != RenameMode::None {
-        return Err(Error::new("suffix/hash renaming is not supported yet"));
+        return Err(Error::new("only Linux ELF targets are supported yet"));
     }
     if [
         &config.layout.library_dir,
@@ -58,6 +55,15 @@ pub(crate) fn flat_name(name: &str) -> Result<()> {
         return Err(Error::new(format!("not a flat filename: {name:?}")));
     }
     Ok(())
+}
+
+/// Preserve the `.so` extension and any following ABI version components.
+fn suffixed_elf_name(name: &str, suffix: &str) -> String {
+    let index = name
+        .rmatch_indices(".so")
+        .find(|(i, _)| name[*i + 3..].is_empty() || name[*i + 3..].starts_with('.'))
+        .map_or(name.len(), |(i, _)| i);
+    format!("{}{suffix}{}", &name[..index], &name[index..])
 }
 
 pub(crate) fn sha256(path: &Path) -> Result<String> {
@@ -184,7 +190,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
     }
     let mut names = BTreeMap::new();
     for (source, node) in &nodes {
-        let name = if let Some(name) = public_names.get(source) {
+        let mut name = if let Some(name) = public_names.get(source) {
             name.clone()
         } else if let Some(identity) = &node.metadata.self_identity {
             identity.clone()
@@ -197,15 +203,35 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 "cannot stage system-library destination {name} ({rule})"
             )));
         }
-        names.insert(source.clone(), name);
+        let digest = sha256(source)?;
+        if node.metadata.role == FileRole::Library
+            && !public_names.contains_key(source)
+            && !config.rename.keeps(&name)
+        {
+            let suffix = match config.rename.mode {
+                RenameMode::None => None,
+                RenameMode::Suffix => config.rename.suffix.clone(),
+                RenameMode::Hash => Some(format!("-{}", &digest[..16])),
+            };
+            if let Some(suffix) = suffix {
+                name = suffixed_elf_name(&name, &suffix);
+                flat_name(&name)?;
+                if let Some(rule) = config.policy.excluded(&name)? {
+                    return Err(Error::new(format!(
+                        "cannot stage system-library destination {name} ({rule})"
+                    )));
+                }
+            }
+        }
+        names.insert(source.clone(), (name, digest));
     }
     let mut files = Vec::new();
     for (source, node) in &nodes {
-        let destination = names[source].clone();
+        let (destination, digest) = &names[source];
         let mut edits = Edits::default();
         let metadata = &node.metadata;
         if metadata.role == FileRole::Library
-            && metadata.self_identity.as_ref() != Some(&destination)
+            && metadata.self_identity.as_ref() != Some(destination)
         {
             edits.self_identity = Some(destination.clone());
         }
@@ -219,7 +245,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             let resolution = match edge {
                 Edge::System(rule) => DependencyResolution::System { rule: rule.clone() },
                 Edge::Bundled(source) => {
-                    let new_name = &names[source];
+                    let new_name = &names[source].0;
                     if &import.name != new_name {
                         let edit = ImportRename {
                             old_name: import.name.clone(),
@@ -253,8 +279,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
         LiefBackend.check_capability(source, config.target, &edits)?;
         files.push(PlannedFile {
             source: source.clone(),
-            sha256: sha256(source)?,
-            destination,
+            sha256: digest.clone(),
+            destination: destination.clone(),
             kind: FileKind::Native,
             role: metadata.role,
             imports,

@@ -2,7 +2,7 @@
 
 use crate::{
     CheckReport, Config,
-    model::{Diagnostic, Error, Result},
+    model::{Diagnostic, Error, FileRole, Result},
     plan::{basename, flat_name, io_error, require_flat},
     resolve::{contextual, inspect},
 };
@@ -31,6 +31,11 @@ pub fn check(config: &Config) -> Result<CheckReport> {
             let name = basename(&path)?;
             flat_name(&name)?;
             let metadata = inspect(config, &path)?;
+            if metadata.role == FileRole::Library && metadata.self_identity.is_none() {
+                return Err(Error::new(format!(
+                    "ELF library {name:?} is missing its SONAME"
+                )));
+            }
             if let Some(identity) = &metadata.self_identity
                 && identity != &name
             {
