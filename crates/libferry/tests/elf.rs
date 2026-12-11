@@ -103,6 +103,26 @@ fn set_paths(path: &Path, inherited: bool, paths: &str) {
 }
 
 #[test]
+fn elf_soname_distinguishes_interpreted_library_from_pie() {
+    use libferry::model::FileRole;
+    use lief::elf::dynamic::SharedObject;
+    let ws = Workspace::new(Target::LinuxArm64, "fixture");
+    let path = ws.input("fixture");
+    let mut bytes = fs::read(&path).unwrap();
+    // Static inspection only: change ET_EXEC to ET_DYN while retaining PT_INTERP.
+    bytes[16..18].copy_from_slice(&3u16.to_le_bytes());
+    fs::write(&path, bytes).unwrap();
+    let inspect = || LiefBackend.inspect(&path, ws.config.target).unwrap();
+    assert_eq!(inspect().role, FileRole::Executable);
+    let mut binary = elf::Binary::parse(&path).unwrap();
+    binary.add_dynamic_entry(&SharedObject::new("libqt-style.so.1"));
+    binary.write(&path);
+    let binary = elf::Binary::parse(&path).unwrap();
+    assert!(!binary.interpreter().is_empty());
+    assert_eq!(inspect().role, FileRole::Library);
+}
+
+#[test]
 fn deterministic_closure_relocates_and_check_detects_missing_and_leaked_members() {
     let ws = Workspace::new(Target::LinuxArm64, "liba.so");
     let snapshot = ws.snapshot();

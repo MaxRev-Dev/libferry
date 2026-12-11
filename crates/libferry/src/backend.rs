@@ -231,7 +231,10 @@ fn inspect_binary(binary: &elf::Binary, path: &Path, target: Target) -> Result<B
         format: BinaryFormat::Elf,
         architecture: target.architecture(),
         abi: Abi::Gnu,
-        role: if !binary.interpreter().is_empty() || binary.header().file_type() == FileType::EXEC {
+        role: if binary.header().file_type() == FileType::DYN && self_identity.is_some() {
+            FileRole::Library
+        } else if !binary.interpreter().is_empty() || binary.header().file_type() == FileType::EXEC
+        {
             FileRole::Executable
         } else {
             FileRole::Library
