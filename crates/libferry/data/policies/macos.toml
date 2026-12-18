@@ -1,0 +1,7 @@
+# Derived from delocate 0.13.0 (BSD-2-Clause); see docs/policies.md for provenance.
+schema_version = 1
+id = "macos"
+hard = []
+soft = []
+path_prefixes = ["/usr/lib/", "/System/Library/"]
+keep = []

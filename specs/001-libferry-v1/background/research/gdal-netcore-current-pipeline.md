@@ -1,6 +1,6 @@
 # gdal.netcore: native dependency discovery, bundling and linking
 
-Repo: ~/dev/gdal.netcore. All paths below are relative to it. Read-only analysis; nothing was built or run.
+Repository: `gdal.netcore/`. All paths below are relative to it. Read-only analysis; nothing was built or run.
 Scope note: the repo ships win-x64 only on Windows (no win-arm64: `win/RID.opt:9` `BUILD_ARCH = x64`, `win/partials.psm1:3-72` hardcodes `release-1930-x64`, `win/vcpkg-makefile.vc:12` `VCPKG_RID = x64-windows`). Linux and macOS ship x64 and arm64 (matrix in `.github/workflows/unix.yml:32-33,253-254` and `.github/workflows/macos.yml:34`).
 
 ## 0. Top-level layout
@@ -144,7 +144,7 @@ In `Copy-DependentDLLs`:
 `shared/scripts/native-bundle.py` re-packages the finished nupkgs into `gdal-native-<ver>-<rid>.tar.gz` (include/, lib/, share/gdal, share/proj, manifest.json with SHA-256s; `docs/native-bundles.md:16-43`). macOS dylibs get `install_name_tool -id @rpath/<file>` + ad-hoc codesign (`native-bundle.py:79-83`); Windows import libs are generated from `dumpbin /exports` (`:92-101`). Tested by `shared/scripts/test-native-bundle.py` on Ubuntu 22.04 (`unix.yml:150-155`).
 
 ## 5. gdal.java (sibling)
-Does **not** copy the logic. `~/dev/gdal.java` consumes gdal.netcore's published native bundle (`README.md:5`, `scripts/bundle.py:26` downloads `native-v<version>` release assets, checksum pinned in `gdal-native.sha256`/`gdal-native.version`). Its only linking logic is its own JNI target's RPATH in `native/CMakeLists.txt:14,34,36` (`INSTALL_RPATH @loader_path` on macOS, `$ORIGIN` on Linux, `-Wl,-rpath-link` to the bundle lib dir) and `GdalNatives.java:89-92` using `System.load` by absolute path, plus `native/bootstrap-windows.c` for Windows. No patchelf/install_name_tool/PE-rewriting there; it depends entirely on the netcore bundle's already-renamed libs and keeps the same-directory layout assumption.
+Does **not** copy the logic. `gdal.java/` consumes gdal.netcore's published native bundle (`README.md:5`, `scripts/bundle.py:26` downloads `native-v<version>` release assets, checksum pinned in `gdal-native.sha256`/`gdal-native.version`). Its only linking logic is its own JNI target's RPATH in `native/CMakeLists.txt:14,34,36` (`INSTALL_RPATH @loader_path` on macOS, `$ORIGIN` on Linux, `-Wl,-rpath-link` to the bundle lib dir) and `GdalNatives.java:89-92` using `System.load` by absolute path, plus `native/bootstrap-windows.c` for Windows. No patchelf/install_name_tool/PE-rewriting there; it depends entirely on the netcore bundle's already-renamed libs and keeps the same-directory layout assumption.
 
 ## 6. Shared / duplicated logic
 

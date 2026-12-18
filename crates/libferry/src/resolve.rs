@@ -1,0 +1,251 @@
+//! Recursive native closure discovery with explicit target loader contexts.
+
+mod elf;
+mod macho;
+mod pe;
+
+use crate::{
+    Config, EditingBackend,
+    backend::LiefBackend,
+    model::{
+        BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, Import, ImportKind, Result,
+        Severity,
+    },
+};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub(crate) struct Node {
+    pub metadata: BinaryMetadata,
+    pub edges: Vec<(Import, Edge)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Bundled(PathBuf),
+    System(String),
+    MissingWeak(String),
+}
+
+fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    // Canonicalize existing directories to keep cycles finite while
+    // preserving search order; nonexistent paths simply do not resolve.
+    let path = path.canonicalize().unwrap_or(path);
+    if !paths.contains(&path) {
+        paths.push(path);
+    }
+}
+
+pub(crate) fn contextual(
+    mut error: Error,
+    config: &Config,
+    path: &Path,
+    dependency: Option<&str>,
+) -> Error {
+    error.0.target = Some(config.target);
+    error.0.binary = Some(path.to_path_buf());
+    if let Some(dependency) = dependency {
+        error.0.dependency = Some(dependency.to_owned());
+    }
+    error
+}
+
+pub(crate) fn canonical_file(path: &Path) -> Result<PathBuf> {
+    let source = path
+        .canonicalize()
+        .map_err(|e| Error::new(format!("resolve {}: {e}", path.display())))?;
+    if !source.is_file() {
+        return Err(Error::new(format!(
+            "not a regular source file: {}",
+            path.display()
+        )));
+    }
+    Ok(source)
+}
+
+pub(crate) fn inspect(
+    config: &Config,
+    source: &Path,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<BinaryMetadata> {
+    let metadata = LiefBackend.inspect(source, config.target)?;
+    let version_warnings = config
+        .policy
+        .check_versions(&metadata)
+        .map_err(|e| contextual(e, config, source, None))?;
+    warnings.extend(
+        version_warnings
+            .into_iter()
+            .map(|warning| contextual(Error(warning), config, source, None).0),
+    );
+    let basename = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| Error::new("non-UTF-8 source name"))?;
+    for name in std::iter::once(basename).chain(metadata.self_identity.as_deref()) {
+        if let Some(rule) = config.policy.excluded(config.target, name)? {
+            return Err(contextual(
+                Error::new(format!("system library must not be bundled ({rule})")),
+                config,
+                source,
+                Some(name),
+            ));
+        }
+    }
+    Ok(metadata)
+}
+
+/// Preserve a symlink alias's loader directory while deduplicating its
+/// canonical source. Revisit different loader contexts and reject divergent
+/// resolutions rather than silently choosing a single result for all contexts.
+pub(crate) fn discover(
+    config: &Config,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<BTreeMap<PathBuf, Node>> {
+    let mut queue: VecDeque<_> = config
+        .seeds
+        .iter()
+        .map(|seed| seed.path.clone())
+        .chain(
+            config
+                .extras
+                .iter()
+                .filter(|extra| extra.kind == crate::config::ExtraKind::Plugin)
+                .map(|extra| extra.source.clone()),
+        )
+        .map(|path| {
+            (
+                path,
+                Vec::<PathBuf>::new(),
+                config.executable_context.clone(),
+            )
+        })
+        .collect();
+    let mut nodes: BTreeMap<PathBuf, Node> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut names = BTreeMap::<String, PathBuf>::new();
+    while let Some((loaded, inherited, executable)) = queue.pop_front() {
+        let source = canonical_file(&loaded)?;
+        let loaded = loaded
+            .parent()
+            .ok_or_else(|| Error::new("source has no parent"))?
+            .canonicalize()
+            .map_err(|e| Error::new(format!("resolve loader directory: {e}")))?
+            .join(
+                loaded
+                    .file_name()
+                    .ok_or_else(|| Error::new("source has no filename"))?,
+            );
+        if !seen.insert((
+            source.clone(),
+            loaded.clone(),
+            inherited.clone(),
+            executable.clone(),
+        )) {
+            continue;
+        }
+        let metadata = if let Some(node) = nodes.get(&source) {
+            node.metadata.clone()
+        } else {
+            inspect(config, &source, warnings)?
+        };
+        let executable = if metadata.role == FileRole::Executable && executable.is_none() {
+            Some(loaded.clone())
+        } else {
+            executable
+        };
+        let child_rpath = match metadata.format {
+            BinaryFormat::Elf => elf::inherited_paths(config, &loaded, &metadata, &inherited),
+            BinaryFormat::MachO => macho::inherited_paths(
+                config,
+                &loaded,
+                executable.as_deref(),
+                &metadata,
+                &inherited,
+            ),
+            BinaryFormat::Pe => Ok(Vec::new()),
+        }
+        .map_err(|e| contextual(e, config, &source, None))?;
+        let mut edges = Vec::new();
+        for import in &metadata.imports {
+            let result = (|| -> Result<Edge> {
+                if let Some(rule) = config.policy.excluded(config.target, &import.name)? {
+                    if metadata.format != BinaryFormat::MachO && import.name.contains(['/', '$', '\\']) {
+                        return Err(Error::new("system dependencies must use a basename, not a build-specific path"));
+                    }
+                    if config.policy.rules.iter().any(|r| r.id == rule && !r.hard) {
+                        let basename = import.name.rsplit('/').next().unwrap_or(&import.name);
+                        for root in &config.search_roots {
+                            let local = if config.target == crate::Target::WinX64 {
+                                fs::read_dir(root).into_iter().flatten().filter_map(|entry| entry.ok())
+                                    .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.eq_ignore_ascii_case(basename)))
+                                    .map(|entry| entry.path()).filter(|path| path.is_file()).min()
+                            } else {
+                                let path = root.join(basename);
+                                path.is_file().then_some(path)
+                            };
+                            if let Some(local) = local {
+                                let mut warning = contextual(
+                                    Error::new(format!("local copy {} excluded by soft system policy {rule}; add policy.include to override", local.display())),
+                                    config, &source, Some(&import.name),
+                                ).0;
+                                warning.severity = Severity::Warning;
+                                if !warnings.contains(&warning) {
+                                    warnings.push(warning);
+                                }
+                            }
+                        }
+                    }
+                    return Ok(Edge::System(rule));
+                }
+                let paths = match metadata.format {
+                    BinaryFormat::Elf => elf::candidates(config, &loaded, &metadata, &inherited, &import.name)?,
+                    BinaryFormat::Pe => pe::candidates(config, &loaded, &import.name)?,
+                    BinaryFormat::MachO => macho::candidates(config, &loaded, executable.as_deref(), &import.name, &child_rpath)?,
+                };
+                let name_key = if metadata.format == BinaryFormat::Pe { import.name.to_ascii_lowercase() } else { import.name.clone() };
+                for path in &paths {
+                    match fs::symlink_metadata(path) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(e) => return Err(Error::new(format!("inspect candidate {}: {e}", path.display()))),
+                        Ok(_) => {}
+                    }
+                    let resolved = canonical_file(path)?;
+                    // The chosen target must be compatible; do not silently
+                    // bypass a conflicting candidate to use a later root.
+                    if let Some(previous) = names.get(&name_key)
+                        && previous != &resolved
+                    {
+                        return Err(Error::new(format!("conflicting resolutions of {}: {} and {}", import.name, previous.display(), resolved.display())));
+                    }
+                    names.insert(name_key.clone(), resolved.clone());
+                    queue.push_back((path.clone(), child_rpath.clone(), executable.clone()));
+                    return Ok(Edge::Bundled(resolved));
+                }
+                if import.kind == ImportKind::Weak {
+                    return Ok(Edge::MissingWeak("optional weak Mach-O dependency not found".into()));
+                }
+                let mut err = Error::new("required dependency not found; provide an explicit target search root or mapping");
+                err.0.attempted_paths = paths;
+                Err(err)
+            })().map_err(|e| contextual(e, config, &source, Some(&import.name)))?;
+            edges.push((import.clone(), result));
+        }
+        if let Some(previous) = nodes.get(&source) {
+            if previous.edges != edges {
+                return Err(contextual(
+                    Error::new("conflicting dependency resolution across loader contexts"),
+                    config,
+                    &source,
+                    None,
+                ));
+            }
+        } else {
+            nodes.insert(source, Node { metadata, edges });
+        }
+    }
+    Ok(nodes)
+}

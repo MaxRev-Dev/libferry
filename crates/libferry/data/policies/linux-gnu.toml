@@ -1,0 +1,40 @@
+# Reviewed subset of auditwheel 6.8.2 manylinux_2_35.
+# See docs/policies.md for provenance and rationale.
+schema_version = 1
+id = "linux-gnu"
+glibc_floor = "2.35"
+glibcxx_floor = "3.4.30"
+cxxabi_floor = "1.3.13"
+hard = [
+    "libc.so.*", "libm.so.*", "libmvec.so.*", "libpthread.so.*",
+    "libdl.so.*", "librt.so.*", "libanl.so.*", "libutil.so.*",
+    "libresolv.so.*", "libnsl.so.1", "libnss_*.so.*",
+    "libthread_db.so.*", "ld-linux*.so.*", "ld.so.*",
+    # Unversioned linker/runtime names and glibc's older real filenames.
+    "libc.so", "libm.so", "libmvec.so", "libpthread.so", "libdl.so",
+    "librt.so", "libanl.so", "libutil.so", "libresolv.so", "libnss_*.so",
+    "libthread_db.so", "ld-linux*.so", "ld.so",
+    "libc-2.*.so", "libm-2.*.so", "libmvec-2.*.so", "libpthread-2.*.so",
+    "libdl-2.*.so", "librt-2.*.so", "libanl-2.*.so", "libutil-2.*.so",
+    "libresolv-2.*.so", "libnsl-2.*.so", "libnss_*-2.*.so",
+    "libthread_db-1.*.so", "ld-2.*.so",
+    "libcidn.so.*", "libcidn.so", "libcidn-2.*.so", "libBrokenLocale.so.*", "libc_malloc_debug.so.*",
+    "libmemusage.so", "libpcprofile.so", "libSegFault.so",
+]
+soft = ["libatomic.so.1", "libgcc_s.so.1", "libstdc++.so.6"]
+[targets.linux-x64]
+interpreter = "/lib64/ld-linux-x86-64.so.2"
+glibc_versions = [
+    "2.2.5", "2.2.6", "2.3", "2.3.2", "2.3.3", "2.3.4", "2.4",
+    "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11",
+    "2.12", "2.13", "2.14", "2.15", "2.16", "2.17", "2.18",
+    "2.22", "2.23", "2.24", "2.25", "2.26", "2.27", "2.28",
+    "2.29", "2.30", "2.31", "2.32", "2.33", "2.34", "2.35",
+]
+[targets.linux-arm64]
+interpreter = "/lib/ld-linux-aarch64.so.1"
+glibc_versions = [
+    "2.0", "2.17", "2.18", "2.22", "2.23", "2.24", "2.25",
+    "2.26", "2.27", "2.28", "2.29", "2.30", "2.31", "2.32",
+    "2.33", "2.34", "2.35",
+]

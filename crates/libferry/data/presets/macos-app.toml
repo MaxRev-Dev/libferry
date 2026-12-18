@@ -1,0 +1,22 @@
+schema_version = 1
+
+[rename]
+mode = "none"
+
+[targets.osx-x64.layout]
+library_dir = "Contents/Frameworks"
+executable_dir = "Contents/MacOS"
+plugin_dir = "Contents/PlugIns"
+data_dir = "Contents/Resources"
+macho_identity_style = "rpath"
+[targets.osx-x64.policy]
+ids = ["macos"]
+
+[targets.osx-arm64.layout]
+library_dir = "Contents/Frameworks"
+executable_dir = "Contents/MacOS"
+plugin_dir = "Contents/PlugIns"
+data_dir = "Contents/Resources"
+macho_identity_style = "rpath"
+[targets.osx-arm64.policy]
+ids = ["macos"]

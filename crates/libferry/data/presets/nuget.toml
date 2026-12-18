@@ -1,0 +1,46 @@
+schema_version = 1
+
+[rename]
+mode = "none"
+
+[targets.linux-x64.layout]
+library_dir = "runtimes/linux-x64/native"
+executable_dir = "runtimes/linux-x64/native"
+plugin_dir = "runtimes/linux-x64/native"
+data_dir = "runtimes/linux-x64/native"
+[targets.linux-x64.policy]
+ids = ["linux-gnu"]
+
+[targets.linux-arm64.layout]
+library_dir = "runtimes/linux-arm64/native"
+executable_dir = "runtimes/linux-arm64/native"
+plugin_dir = "runtimes/linux-arm64/native"
+data_dir = "runtimes/linux-arm64/native"
+[targets.linux-arm64.policy]
+ids = ["linux-gnu"]
+
+[targets.osx-x64.layout]
+library_dir = "runtimes/osx-x64/native"
+executable_dir = "runtimes/osx-x64/native"
+plugin_dir = "runtimes/osx-x64/native"
+data_dir = "runtimes/osx-x64/native"
+macho_identity_style = "loader_relative"
+[targets.osx-x64.policy]
+ids = ["macos"]
+
+[targets.osx-arm64.layout]
+library_dir = "runtimes/osx-arm64/native"
+executable_dir = "runtimes/osx-arm64/native"
+plugin_dir = "runtimes/osx-arm64/native"
+data_dir = "runtimes/osx-arm64/native"
+macho_identity_style = "loader_relative"
+[targets.osx-arm64.policy]
+ids = ["macos"]
+
+[targets.win-x64.layout]
+library_dir = "runtimes/win-x64/native"
+executable_dir = "runtimes/win-x64/native"
+plugin_dir = "runtimes/win-x64/native"
+data_dir = "runtimes/win-x64/native"
+[targets.win-x64.policy]
+ids = ["windows"]

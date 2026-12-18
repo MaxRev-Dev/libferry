@@ -1,0 +1,441 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn invoke(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_libferry"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(args: &[&str]) {
+    let result = invoke(args);
+    assert!(result.status.success(), "{args:?}: {result:?}");
+}
+
+fn s(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+#[test]
+fn cli_workflow_is_deterministic_and_standalone() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let seed = fixture.join("liba.so");
+    let bundle = root.join("bundle");
+    let p1 = root.join("one.json");
+    let p2 = root.join("two.json");
+    for path in [&p1, &p2] {
+        success(&[
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&seed),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(path),
+        ]);
+    }
+    assert_eq!(fs::read(&p1).unwrap(), fs::read(&p2).unwrap());
+    assert!(!bundle.exists());
+    assert!(
+        !invoke(&[
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&seed),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&p1)
+        ])
+        .status
+        .success()
+    );
+    let mut saved = libferry::Plan::from_json(&fs::read_to_string(&p1).unwrap()).unwrap();
+    let mut warning = libferry::Error::new("planned warning for test").0;
+    warning.severity = libferry::model::Severity::Warning;
+    saved.warnings.push(warning);
+    fs::write(&p1, saved.to_json().unwrap()).unwrap();
+    let result = invoke(&["apply", "--plan-file", s(&p1)]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("warning: planned warning for test"));
+    assert!(!invoke(&["apply", "--plan-file", s(&p1)]).status.success());
+    let moved = root.join("moved");
+    fs::rename(&bundle, &moved).unwrap();
+    let result = invoke(&[
+        "check",
+        "--target",
+        "linux-arm64",
+        "--output",
+        s(&moved),
+        "--json",
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("\"success\": true"));
+    fs::remove_file(moved.join("libb.so.1")).unwrap();
+    let result = invoke(&[
+        "check",
+        "--target",
+        "linux-arm64",
+        "--output",
+        s(&moved),
+        "--json",
+    ]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("libb.so.1"));
+    let result = invoke(&["check", "--target", "linux-arm64", "--output", s(&moved)]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("error: "), "{stderr}");
+    assert!(
+        stderr.contains("Bundle check failed: 1 errors, 0 warnings"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn cli_invalid_args_use_exit_two_and_failed_plan_writes_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("plan.json");
+    let output = temp.path().join("bundle");
+    assert_eq!(
+        invoke(&["plan", "--target", "linux-musl-arm64"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let result = invoke(&[
+        "plan",
+        "--target",
+        "linux-arm64",
+        "--seed",
+        s(&temp.path().join("missing.so")),
+        "--output",
+        s(&output),
+        "--plan-file",
+        s(&path),
+    ]);
+    assert!(!result.status.success());
+    assert!(!path.exists());
+    assert!(!output.exists());
+}
+
+#[test]
+fn cli_rename_flags_override_config_and_apply_saved_decisions() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let config = root.join("config.toml");
+    fs::write(
+        &config,
+        "schema_version = 1\n[rename]\nmode = 'hash'\nkeep = ['libb.so.*']\n",
+    )
+    .unwrap();
+    for mode in ["suffix", "hash", "none"] {
+        let bundle = root.join(mode);
+        let plan = root.join(format!("{mode}.json"));
+        let seed = fixture.join("liba.so");
+        let args = [
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&seed),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&plan),
+            "--config",
+            s(&config),
+            "--rename",
+            mode,
+            "--keep",
+            "libc-fixture.so.*",
+            "--keep",
+            "liba.so",
+        ];
+        if mode == "suffix" {
+            assert_eq!(invoke(&args).status.code(), Some(2), "suffix is required");
+            let mut args = args.to_vec();
+            args.extend(["--suffix=-maxrev"]);
+            success(&args);
+        } else {
+            success(&args);
+        }
+        let p = libferry::Plan::from_json(&fs::read_to_string(&plan).unwrap()).unwrap();
+        assert_eq!(p.config.rename.keep, ["libc-fixture.so.*", "liba.so"]);
+        let b = p
+            .files
+            .iter()
+            .find(|f| f.source.ends_with("libb.so.1"))
+            .unwrap();
+        let expected = match mode {
+            "suffix" => "libb-maxrev.so.1".into(),
+            "hash" => format!("libb-{}.so.1", &b.sha256[..16]),
+            _ => "libb.so.1".into(),
+        };
+        assert_eq!(b.destination, expected);
+        success(&["apply", "--plan-file", s(&plan)]);
+        assert!(bundle.join(expected).exists());
+        assert!(bundle.join("liba.so").exists());
+        assert!(bundle.join("libc-fixture.so.1").exists());
+        success(&["check", "--target", "linux-arm64", "--output", s(&bundle)]);
+    }
+}
+
+#[test]
+fn suffix_flag_implies_mode_and_conflicting_modes_are_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let plan_file = root.join("plan.json");
+    let output = root.join("bundle");
+    let seed = fixture.join("liba.so");
+    let args = [
+        "plan",
+        "--target",
+        "linux-arm64",
+        "--seed",
+        s(&seed),
+        "--search-root",
+        s(&fixture),
+        "--output",
+        s(&output),
+        "--plan-file",
+        s(&plan_file),
+        "--suffix=-vendor",
+    ];
+    let mut conflicting = args.to_vec();
+    conflicting.extend(["--rename", "hash"]);
+    assert_eq!(invoke(&conflicting).status.code(), Some(2));
+    success(&args);
+    let plan = libferry::Plan::from_json(&fs::read_to_string(plan_file).unwrap()).unwrap();
+    assert_eq!(
+        plan.config.rename.mode,
+        libferry::config::RenameMode::Suffix
+    );
+    assert!(
+        plan.files
+            .iter()
+            .any(|f| f.destination == "libb-vendor.so.1")
+    );
+}
+
+#[test]
+fn explicit_rename_mode_overrides_config_suffix() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let config = root.join("config.toml");
+    fs::write(
+        &config,
+        "schema_version = 1\n[rename]\nmode = 'suffix'\nsuffix = '-cfg'\n",
+    )
+    .unwrap();
+    for mode in ["none", "hash"] {
+        let plan_file = root.join(format!("{mode}.json"));
+        success(&[
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&fixture.join("liba.so")),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&root.join(mode)),
+            "--plan-file",
+            s(&plan_file),
+            "--config",
+            s(&config),
+            "--rename",
+            mode,
+        ]);
+        let plan = libferry::Plan::from_json(&fs::read_to_string(plan_file).unwrap()).unwrap();
+        assert_eq!(plan.config.rename.suffix, None);
+        let dependency = plan
+            .files
+            .iter()
+            .find(|f| f.source.ends_with("libb.so.1"))
+            .unwrap();
+        let expected = if mode == "none" {
+            "libb.so.1".into()
+        } else {
+            format!("libb-{}.so.1", &dependency.sha256[..16])
+        };
+        assert_eq!(dependency.destination, expected);
+    }
+}
+
+#[test]
+fn cli_accepts_builtin_and_custom_preset_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let custom = root.join("custom.toml");
+    fs::write(
+        &custom,
+        r#"
+schema_version = 1
+[targets.linux-arm64.layout]
+library_dir = "custom/lib"
+executable_dir = "custom/bin"
+plugin_dir = "custom/plugins"
+data_dir = "custom/data"
+[targets.linux-arm64.policy]
+ids = ["linux-gnu"]
+"#,
+    )
+    .unwrap();
+    let file = root.join("config.toml");
+    fs::create_dir(root.join("input")).unwrap();
+    fs::write(root.join("input/resource.db"), b"resource bytes").unwrap();
+    // CLI target takes precedence over config for preset selection.
+    fs::write(
+        &file,
+        r#"
+schema_version = 1
+target = "linux-x64"
+[[extras]]
+source = "input/resource.db"
+kind = "data"
+destination = "resources/resource.db"
+"#,
+    )
+    .unwrap();
+    for (preset, dir) in [
+        ("nuget", "runtimes/linux-arm64/native"),
+        (s(&custom), "custom/lib"),
+    ] {
+        let bundle = root.join("bundle");
+        let moved = root.join("moved");
+        let plan = root.join("plan.json");
+        success(&[
+            "plan",
+            "--preset",
+            preset,
+            "--target",
+            "linux-arm64",
+            "--config",
+            s(&file),
+            "--seed",
+            s(&fixture.join("liba.so")),
+            "--search-root",
+            s(&fixture),
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&plan),
+        ]);
+        success(&["apply", "--plan-file", s(&plan)]);
+        fs::rename(&bundle, &moved).unwrap();
+        assert!(moved.join(dir).join("liba.so").is_file());
+        assert_eq!(
+            fs::read(moved.join("resources/resource.db")).unwrap(),
+            b"resource bytes"
+        );
+        success(&[
+            "check",
+            "--preset",
+            preset,
+            "--target",
+            "linux-arm64",
+            "--config",
+            s(&file),
+            "--output",
+            s(&moved),
+        ]);
+        fs::remove_dir_all(&moved).unwrap();
+        fs::remove_file(&plan).unwrap();
+    }
+}
+
+#[test]
+fn macho_plan_has_no_lief_stderr_noise() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/osx-x64")
+        .canonicalize()
+        .unwrap();
+    let result = invoke(&[
+        "plan",
+        "--target",
+        "osx-x64",
+        "--seed",
+        s(&fixture.join("liba.dylib")),
+        "--search-root",
+        s(&fixture),
+        "--output",
+        s(&root.join("bundle")),
+        "--plan-file",
+        s(&root.join("plan.json")),
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("Can't read value at offset"));
+}
+
+#[test]
+fn stale_plan_apply_exits_one_without_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64");
+    let input = root.join("input");
+    fs::create_dir(&input).unwrap();
+    for entry in fs::read_dir(fixtures).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), input.join(entry.file_name())).unwrap();
+    }
+    let seed = input.join("liba.so");
+    let output = root.join("bundle");
+    let plan = root.join("plan.json");
+    success(&[
+        "plan",
+        "--target",
+        "linux-arm64",
+        "--seed",
+        s(&seed),
+        "--search-root",
+        s(&input),
+        "--output",
+        s(&output),
+        "--plan-file",
+        s(&plan),
+    ]);
+    let mut bytes = fs::read(&seed).unwrap();
+    bytes.push(0);
+    fs::write(seed, bytes).unwrap();
+    let result = invoke(&["apply", "--plan-file", s(&plan)]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("stale source"));
+    assert!(!output.exists());
+}

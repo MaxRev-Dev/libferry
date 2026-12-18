@@ -1,0 +1,20 @@
+schema_version = 1
+
+[rename]
+mode = "none"
+
+[targets.linux-x64.layout]
+library_dir = "usr/lib"
+executable_dir = "usr/bin"
+plugin_dir = "usr/lib"
+data_dir = "usr/share"
+[targets.linux-x64.policy]
+ids = ["linux-gnu", "appimage-overlay"]
+
+[targets.linux-arm64.layout]
+library_dir = "usr/lib"
+executable_dir = "usr/bin"
+plugin_dir = "usr/lib"
+data_dir = "usr/share"
+[targets.linux-arm64.policy]
+ids = ["linux-gnu", "appimage-overlay"]

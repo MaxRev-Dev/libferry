@@ -82,7 +82,10 @@
 
 <!--
   ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right functional requirements.
+  Fill them out with testable functional requirements. Include applicable
+  library/CLI parity, deterministic plan/apply/check, target-only resolution,
+  data-driven policy, verification and failure behavior. Add measurable real-binary
+  and native-load acceptance for relevant features.
 -->
 
 ### Functional Requirements

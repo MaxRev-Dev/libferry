@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GDAL_VERSION: '3.13.3.580'
+  LIBFERRY_REQUIRE_REAL: '1'
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+            package: maxrev.gdal.linuxruntime.minimal.x64
+            sha256: cdb299e040996719ffdbeb145af192ab15e41e725b4022d047927fb1816e1c8c
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+            package: maxrev.gdal.linuxruntime.minimal.arm64
+            sha256: f324da8a99654f47f86f7feced6fe4b3a3450d0d6ed0dd70f747a3b29d1530bc
+          - runner: macos-15-intel
+            rid: osx-x64
+            package: maxrev.gdal.macosruntime.minimal.x64
+            sha256: f81d8c8021e20424e274434b662fb9eb0cf198684507c4c034c4f173141873dc
+          - runner: macos-15
+            rid: osx-arm64
+            package: maxrev.gdal.macosruntime.minimal.arm64
+            sha256: 9937f6dbd973f030ed22e0634267e383200017e15c93fd3659da0fd8acbc01b5
+          - runner: windows-2022
+            rid: win-x64
+            package: maxrev.gdal.windowsruntime.minimal
+            sha256: 16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0
+    name: Native ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_BUILD_JOBS: 1
+      LIBFERRY_TEST_RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Download verified GDAL runtime fixtures
+        shell: python
+        env:
+          GDAL_PACKAGE: ${{ matrix.package }}
+          GDAL_SHA256: ${{ matrix.sha256 }}
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path
+          from urllib.request import urlretrieve
+          from zipfile import ZipFile
+
+          version = os.environ["GDAL_VERSION"]
+          packages = {os.environ["GDAL_PACKAGE"]: os.environ["GDAL_SHA256"]}
+          # Every job exercises the signed PE consent test, even on Unix.
+          packages.setdefault("maxrev.gdal.windowsruntime.minimal", "16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0")
+          for package, expected in packages.items():
+              name = f"{package}.{version}.nupkg"
+              archive = Path(os.environ["RUNNER_TEMP"]) / name
+              urlretrieve(f"https://api.nuget.org/v3-flatcontainer/{package}/{version}/{name}", archive)
+              if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+                  raise RuntimeError(f"SHA-256 mismatch for {name}")
+              destination = Path.home() / ".nuget/packages" / package / version
+              with ZipFile(archive) as fixture:
+                  fixture.extractall(destination)
+              print(f"Verified {name}: {expected}")
+      - name: Prepare trusted Windows redistributable
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:USERPROFILE ".nuget/packages/maxrev.gdal.windowsruntime.minimal/$env:GDAL_VERSION"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          $vcomp = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Filter vcomp140.dll -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if (-not $vcomp) { throw 'Missing Visual C++ x64 OpenMP redistributable' }
+          $redist = Join-Path $env:RUNNER_TEMP 'redist'
+          New-Item -ItemType Directory -Path $redist -Force
+          Copy-Item $vcomp.FullName $redist
+          "LIBFERRY_TEST_REDIST_ROOT=$redist" >> $env:GITHUB_ENV
+          $native = Join-Path $package 'runtimes/win-x64/native'
+          "GDAL_NATIVE=$native" >> $env:GITHUB_ENV
+      - name: Tests (including required real GDAL fixtures)
+        run: cargo test --workspace --locked -- --nocapture
+      - name: Load real bundled GDAL on Windows
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $cli = Join-Path $PWD 'target/debug/libferry.exe'
+          $probe = Join-Path $PWD 'scripts/check-gdal-windows.py'
+          $original = Join-Path $env:GDAL_NATIVE 'gdal.dll'
+          $failed = $false
+
+          # The original package lacks vcomp140.dll. Only this baseline
+          # is allowed to consult the extra redist directory at load time.
+          Push-Location $env:RUNNER_TEMP
+          python $probe $original --label original --redist-root $env:LIBFERRY_TEST_REDIST_ROOT
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Original GDAL baseline did not load; see DLL probe diagnostics' }
+          Pop-Location
+
+          foreach ($rename in @('none', 'suffix')) {
+            $bundle = Join-Path $env:RUNNER_TEMP "gdal-bundle-$rename"
+            $plan = Join-Path $env:RUNNER_TEMP "gdal-plan-$rename.json"
+            $renameArgs = @('--rename', $rename)
+            if ($rename -eq 'suffix') { $renameArgs += '--suffix=-test' }
+            & $cli plan --target win-x64 --seed $original --search-root $env:GDAL_NATIVE --redist-root $env:LIBFERRY_TEST_REDIST_ROOT --output $bundle --plan-file $plan @renameArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli apply --plan-file $plan
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli check --target win-x64 --output $bundle
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $dll = Join-Path $bundle 'gdal.dll'
+            Push-Location $env:RUNNER_TEMP
+            python $probe $dll --label $rename
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            Pop-Location
+          }
+          if ($failed) { exit 1 }
+      - name: Load real bundled GDAL on Unix
+        if: matrix.rid != 'win-x64'
+        run: python3 scripts/check-gdal-unix.py
