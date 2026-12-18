@@ -34,10 +34,16 @@ if len(sys.argv) > 1:
     loaded = loaded_paths() - baseline
     members = {p.resolve() for p in bundle.iterdir() if p.is_file() and
                ('.so' in p.name if rid.startswith('linux') else p.name.endswith('.dylib'))}
-    missing = members - loaded
+    # Linux may reuse a library already loaded by the Python interpreter.
+    preloaded_names = {p.name.split('.so', 1)[0] for p in baseline if '.so' in p.name}
+    skipped = {p for p in members - loaded if rid.startswith('linux') and
+               p.name.split('.so', 1)[0] in preloaded_names}
+    if skipped:
+        print(f'Skipped preloaded libraries: {sorted(p.name for p in skipped)}', flush=True)
+    missing = members - loaded - skipped
     if missing:
         raise RuntimeError(f'bundled libraries not loaded from {bundle}: {sorted(missing)}')
-    print(f'Loaded GDAL {version.decode()} and {len(members) - 1} bundle dependencies from {bundle}', flush=True)
+    print(f'Loaded GDAL {version.decode()} and {len(members - skipped) - 1} bundle dependencies from {bundle}', flush=True)
     sys.exit(0)
 
 for rename in ('none', 'suffix'):
