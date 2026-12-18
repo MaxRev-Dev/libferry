@@ -457,3 +457,77 @@ fn check_rejects_out_of_bundle_lookup_and_symlink_members() {
         assert!(!check(&config).unwrap().success());
     }
 }
+
+#[test]
+fn directory_data_extra_can_share_native_preset_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = config(&builtin("nuget"), &root, Target::LinuxX64, "liba.so");
+    let data = root.join("data");
+    fs::create_dir(&data).unwrap();
+    fs::write(data.join("resource.txt"), b"resource").unwrap();
+    config.extras.push(Extra {
+        source: data,
+        kind: ExtraKind::Data,
+        destination: config.layout.data_dir.clone(),
+    });
+    relocate(&mut config);
+}
+
+#[test]
+fn exact_and_nested_data_extras_are_credited_to_their_destinations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = config(&Preset::flat().unwrap(), &root, Target::LinuxX64, "liba.so");
+    let data = root.join("data");
+    let nested = root.join("nested");
+    fs::create_dir(&data).unwrap();
+    fs::create_dir(&nested).unwrap();
+    fs::write(data.join("resource.txt"), b"resource").unwrap();
+    fs::write(nested.join("nested.txt"), b"nested").unwrap();
+    let extra_dir = root.join("explicit");
+    fs::create_dir(&extra_dir).unwrap();
+    let extra = extra_dir.join("extra.csv");
+    fs::write(&extra, b"extra").unwrap();
+    config.extras = vec![
+        Extra {
+            source: data,
+            kind: ExtraKind::Data,
+            destination: "share/gdal".into(),
+        },
+        Extra {
+            source: nested,
+            kind: ExtraKind::Data,
+            destination: "share/gdal/nested".into(),
+        },
+        Extra {
+            source: extra,
+            kind: ExtraKind::Data,
+            destination: "share/gdal/extra.csv".into(),
+        },
+    ];
+    relocate(&mut config);
+}
+
+#[test]
+fn plugin_extra_under_data_directory_is_checked_as_native() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = config(&Preset::flat().unwrap(), &root, Target::LinuxX64, "fixture");
+    let data = root.join("data");
+    fs::create_dir(&data).unwrap();
+    fs::write(data.join("resource.txt"), b"resource").unwrap();
+    config.extras = vec![
+        Extra {
+            source: data,
+            kind: ExtraKind::Data,
+            destination: "share/gdal".into(),
+        },
+        Extra {
+            source: fixture(Target::LinuxX64).join("liba.so"),
+            kind: ExtraKind::Plugin,
+            destination: "share/gdal/plugins/liba.so".into(),
+        },
+    ];
+    relocate(&mut config);
+}

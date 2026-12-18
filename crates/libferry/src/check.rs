@@ -145,20 +145,33 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                         "bundle members must be regular files (no symlinks)",
                     ));
                 }
-                if let Some((extra, _)) = extras.iter().find(|(extra, kind)| {
-                    **kind == ExtraKind::Data
-                        && (destination == **extra
-                            || destination
-                                .strip_prefix(**extra)
-                                .is_some_and(|rest| rest.starts_with('/')))
-                }) {
+                let exact = extras.get(destination.as_str());
+                let data_extra = if exact == Some(&ExtraKind::Data) {
+                    Some(destination.as_str())
+                } else if exact.is_none() {
+                    extras
+                        .iter()
+                        .filter(|(extra, kind)| {
+                            **kind == ExtraKind::Data
+                                && destination
+                                    .strip_prefix(**extra)
+                                    .is_some_and(|rest| rest.starts_with('/'))
+                        })
+                        .map(|(extra, _)| *extra)
+                        .max_by_key(|extra| extra.len())
+                } else {
+                    None
+                };
+                if let Some(extra) = data_extra
+                    && (exact.is_some() || !crate::backend::is_native_data(&path)?)
+                {
                     crate::backend::validate_data(&path)?;
                     if members.contains_key(&key(&destination))
                         || !data_members.insert(key(&destination))
                     {
                         return Err(Error::new("duplicate bundle member name on target"));
                     }
-                    seen_extras.insert((*extra).to_owned());
+                    seen_extras.insert(extra.to_owned());
                     return Ok(());
                 }
                 let metadata = inspect(config, &path, &mut findings)?;

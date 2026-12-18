@@ -42,15 +42,19 @@ fn configure_lief_logging() {
 
 /// Data mappings are for resources, not a way to bypass native verification.
 /// LIEF identifies native files by their contents, independent of extension.
-pub(crate) fn validate_data(path: &Path) -> Result<()> {
+pub(crate) fn is_native_data(path: &Path) -> Result<bool> {
     configure_lief_logging();
     if path.to_str().is_none() {
         return Err(Error::new("LIEF requires a UTF-8 data path"));
     }
-    if matches!(
+    Ok(matches!(
         lief::Binary::parse(path),
         Some(lief::Binary::ELF(_) | lief::Binary::PE(_) | lief::Binary::MachO(_))
-    ) {
+    ))
+}
+
+pub(crate) fn validate_data(path: &Path) -> Result<()> {
+    if is_native_data(path)? {
         return Err(Error::new(format!(
             "native binary must be a seed or plugin, not a data extra: {}",
             path.display()
@@ -164,6 +168,10 @@ fn load_segments(binary: &elf::Binary) -> Vec<LoadSegment> {
             )
         })
         .collect()
+}
+
+fn minimum_load_alignment(segments: &[LoadSegment]) -> u64 {
+    segments.iter().map(|segment| segment.4).min().unwrap_or(0)
 }
 
 fn valid_load_layout(segments: &[LoadSegment], minimum_alignment: u64) -> bool {
@@ -493,11 +501,7 @@ impl EditingBackend for LiefBackend {
             BinaryFormat::Elf => {}
         }
         let mut binary = parse(staged, target)?;
-        let original_alignment = load_segments(&binary)
-            .iter()
-            .map(|s| s.4)
-            .min()
-            .unwrap_or(0);
+        let original_alignment = minimum_load_alignment(&load_segments(&binary));
         let original = inspect_binary(&binary, staged, target)?;
         let mut expected = expected_metadata(original.clone(), edits)
             .map_err(|e| binary_error(staged, target, e.to_string()))?;
@@ -1190,7 +1194,7 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
 
 #[cfg(test)]
 mod load_layout_tests {
-    use super::valid_load_layout;
+    use super::{minimum_load_alignment, valid_load_layout};
 
     #[test]
     fn verifies_load_segment_invariants() {
@@ -1203,7 +1207,8 @@ mod load_layout_tests {
             (0, 0, 0x1000, 0x1000, 0x1000),
             (0x200000, 0x200000, 0x1000, 0x1000, 0x200000),
         ];
-        assert!(valid_load_layout(&mixed, 0x1000));
+        assert_eq!(minimum_load_alignment(&mixed), 0x1000);
+        assert!(valid_load_layout(&mixed, minimum_load_alignment(&mixed)));
         assert!(!valid_load_layout(&[(1, 0, 1, 1, 0x1000)], 0x1000));
         assert!(!valid_load_layout(&valid, 0x10000));
         assert!(!valid_load_layout(&[(0, 0, 2, 1, 0x1000)], 0x1000));
