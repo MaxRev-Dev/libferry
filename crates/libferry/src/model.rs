@@ -311,6 +311,8 @@ pub struct PlannedFile {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub schema_version: SchemaVersion,
+    #[serde(default)]
+    pub policy_version: u32,
     pub target: Target,
     pub output_root: PathBuf,
     pub config: Config,
@@ -318,10 +320,14 @@ pub struct Plan {
     pub warnings: Vec<Diagnostic>,
 }
 
+// Increment whenever reviewed policy data changes.
+const POLICY_DATA_VERSION: u32 = 2;
+
 impl Plan {
     pub fn new(config: Config, files: Vec<PlannedFile>, warnings: Vec<Diagnostic>) -> Result<Self> {
         let mut plan = Self {
             schema_version: SchemaVersion,
+            policy_version: POLICY_DATA_VERSION,
             target: config.target,
             output_root: config.output.clone(),
             config,
@@ -351,6 +357,12 @@ impl Plan {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if self.policy_version != POLICY_DATA_VERSION {
+            return Err(Error::new(format!(
+                "policy data changed (saved version {}, current version {}); re-run libferry plan",
+                self.policy_version, POLICY_DATA_VERSION
+            )));
+        }
         self.config.validate()?;
         if self.target != self.config.target || self.output_root != self.config.output {
             return Err(Error::new(

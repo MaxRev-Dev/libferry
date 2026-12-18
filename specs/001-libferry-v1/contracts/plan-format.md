@@ -7,6 +7,7 @@ host paths, destination paths relative to output. No cross-host replay promise.
 | Field | Contents |
 |---|---|
 | schema_version | integer 1 (independent of crate version) |
+| policy_version | integer identifying reviewed policy data; missing or mismatched versions require replanning |
 | target | canonical RID |
 | output_root | absent host directory |
 | config | resolved layout, rename and policy rules, roots and PE consent |

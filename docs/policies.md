@@ -94,6 +94,8 @@ desktop distributions, not as a generic Linux dependency availability guarantee.
    `crates/libferry/data/policies/`, its retained upstream notice, this
    provenance document and the third-party inventory. Do not silently
    expand a policy to cover dependencies that merely exist on the host.
-4. Run the focused contract, format, preset, and optional cached GDAL
+4. Increment `POLICY_DATA_VERSION` in `crates/libferry/src/model.rs` whenever
+   policy data changes, so saved plans are rejected with a replanning instruction.
+5. Run the focused contract, format, preset, and optional cached GDAL
    tests, then the native CI matrix. Regenerate saved plans if policy
    decisions change.

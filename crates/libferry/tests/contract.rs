@@ -476,3 +476,20 @@ fn destination_case_collisions_depend_on_target_not_build_host() {
         assert_eq!(config_from(&extras).is_ok(), case_sensitive, "{rid}");
     }
 }
+
+#[test]
+fn saved_plan_with_changed_or_missing_policy_version_requires_replanning() {
+    let mut plan: serde_json::Value =
+        serde_json::from_str(&sample_plan().to_json().unwrap()).unwrap();
+    for version in [Some(1), None] {
+        if let Some(version) = version {
+            plan["policy_version"] = version.into();
+        } else {
+            plan.as_object_mut().unwrap().remove("policy_version");
+        }
+        let error = Plan::from_json(&plan.to_string()).unwrap_err().to_string();
+        assert!(error.contains("policy data changed"), "{error}");
+        assert!(error.contains("current version 2"), "{error}");
+        assert!(error.contains("re-run libferry plan"), "{error}");
+    }
+}
