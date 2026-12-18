@@ -32,14 +32,12 @@ if len(sys.argv) > 1:
     if not version:
         raise RuntimeError('GDALVersionInfo returned no version')
     loaded = loaded_paths() - baseline
-    bundled = {p for p in loaded if p.parent == bundle}
-    if bundle / entry not in bundled or len(bundled) < 2:
-        raise RuntimeError(f'GDAL or its dependencies were not loaded from {bundle}: {bundled}')
-    source_names = {p.name for p in native.iterdir() if p.is_file()}
-    misplaced = [p for p in loaded if p.name in source_names and p.parent != bundle]
-    if misplaced:
-        raise RuntimeError(f'GDAL fixture dependencies loaded outside bundle: {misplaced}')
-    print(f'Loaded GDAL {version.decode()} and {len(bundled) - 1} bundle dependencies from {bundle}', flush=True)
+    members = {p.resolve() for p in bundle.iterdir() if p.is_file() and
+               ('.so' in p.name if rid.startswith('linux') else p.name.endswith('.dylib'))}
+    missing = members - loaded
+    if missing:
+        raise RuntimeError(f'bundled libraries not loaded from {bundle}: {sorted(missing)}')
+    print(f'Loaded GDAL {version.decode()} and {len(members) - 1} bundle dependencies from {bundle}', flush=True)
     sys.exit(0)
 
 for rename in ('none', 'suffix'):
