@@ -244,6 +244,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
         return Err(Error::new("at least one seed is required"));
     }
     let mut config = config.clone();
+    config.extras = crate::config::expand_extras(&config.extras)?;
+    config.validate()?;
     config.output = absent_path(&config.output)?;
     protect_sources(
         &config,

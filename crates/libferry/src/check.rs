@@ -114,8 +114,8 @@ pub fn check(config: &Config) -> Result<CheckReport> {
     }
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut members = BTreeMap::new();
-    let extras: BTreeMap<_, _> = config
-        .extras
+    let expanded_extras = crate::config::expand_extras(&config.extras)?;
+    let extras: BTreeMap<_, _> = expanded_extras
         .iter()
         .map(|extra| (extra.destination.as_str(), extra.kind))
         .collect();

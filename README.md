@@ -81,3 +81,5 @@ Authenticode signing, or seal an entire .app.
 
 Licensed MIT OR Apache-2.0; see [MIT](LICENSE-MIT),
 [Apache-2.0](LICENSE-APACHE) and [third-party notices](THIRD-PARTY-NOTICES.md).
+
+Data extras may specify a non-empty source directory. Its regular files are recursively copied under the relative destination; symlinks are skipped. Plugin extras must be individual files.

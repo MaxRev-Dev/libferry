@@ -35,6 +35,66 @@ pub struct Extra {
     pub destination: String,
 }
 
+/// Expand data directories into the same file entries used for ordinary extras.
+pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
+    fn visit(root: &Path, dir: &Path, destination: &str, out: &mut Vec<Extra>) -> Result<()> {
+        let entries = std::fs::read_dir(dir)
+            .map_err(|e| crate::plan::io_error("read data directory", dir, e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| crate::plan::io_error("read data directory", dir, e))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|e| crate::plan::io_error("inspect data extra", &path, e))?;
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                visit(root, &path, destination, out)?;
+            } else if kind.is_file() {
+                let relative = path
+                    .strip_prefix(root)
+                    .map_err(|_| Error::new("invalid data extra path"))?;
+                let relative = relative
+                    .to_str()
+                    .ok_or_else(|| Error::new("data extra path is not UTF-8"))?;
+                let dest = format!("{destination}/{relative}");
+                validate_relative_path(&dest, false)?;
+                out.push(Extra {
+                    source: path,
+                    kind: ExtraKind::Data,
+                    destination: dest,
+                });
+            } else {
+                return Err(Error::new("data directory contains a non-regular file"));
+            }
+        }
+        Ok(())
+    }
+    let mut result = Vec::new();
+    for extra in extras {
+        if extra.kind == ExtraKind::Data && extra.source.is_dir() {
+            let start = result.len();
+            visit(
+                &extra.source,
+                &extra.source,
+                &extra.destination,
+                &mut result,
+            )?;
+            if start == result.len() {
+                return Err(Error::new(format!(
+                    "data directory is empty: {}",
+                    extra.source.display()
+                )));
+            }
+        } else {
+            result.push(extra.clone());
+        }
+    }
+    result.sort_by(|a, b| a.destination.cmp(&b.destination));
+    Ok(result)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {

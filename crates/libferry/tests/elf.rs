@@ -655,3 +655,40 @@ fn elf_musl_detection_does_not_reject_unrelated_names() {
         bin.write(&path);
     }
 }
+
+#[test]
+fn data_directory_expands_and_checks_nested_files() {
+    use libferry::config::{Extra, ExtraKind};
+    let mut ws = Workspace::new(Target::LinuxX64, "fixture");
+    let data = ws.root.join("data");
+    fs::create_dir_all(data.join("nested")).unwrap();
+    fs::write(data.join("a.txt"), b"a").unwrap();
+    fs::write(data.join("nested/b.txt"), b"b").unwrap();
+    ws.config.extras.push(Extra {
+        source: data.clone(),
+        kind: ExtraKind::Data,
+        destination: "share/data".into(),
+    });
+    let bundle = plan(&ws.config).unwrap();
+    assert!(
+        bundle
+            .files
+            .iter()
+            .any(|f| f.destination == "share/data/a.txt")
+    );
+    assert!(
+        bundle
+            .files
+            .iter()
+            .any(|f| f.destination == "share/data/nested/b.txt")
+    );
+    apply(&bundle).unwrap();
+    assert_eq!(
+        fs::read(ws.config.output.join("share/data/nested/b.txt")).unwrap(),
+        b"b"
+    );
+    assert!(check(&ws.config).unwrap().success());
+    fs::remove_dir_all(&data).unwrap();
+    fs::create_dir(&data).unwrap();
+    assert!(plan(&ws.config).unwrap_err().to_string().contains("empty"));
+}
