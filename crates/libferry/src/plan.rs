@@ -519,7 +519,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
             LiefBackend.check_capability(source, config.target, &edits)?;
         }
         let sign = metadata.requires_signing(&edits);
-        if sign && crate::sign::loses_significant_signature(source)? {
+        let replaces_macho_signature = sign && crate::sign::loses_significant_signature(source)?;
+        if replaces_macho_signature {
             if !config.allow_macho_signature_loss {
                 return Err(resolve::contextual(
                     Error::new("Mach-O signature-loss consent required for edit"),
@@ -566,6 +567,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             imports,
             edits,
             sign,
+            replaces_macho_signature,
         });
     }
     for extra in &config.extras {
@@ -581,6 +583,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 imports: Vec::new(),
                 edits: Edits::default(),
                 sign: false,
+                replaces_macho_signature: false,
             });
         }
     }

@@ -303,6 +303,7 @@ fn planned_file(destination: &str) -> PlannedFile {
         imports: Vec::new(),
         edits: Edits::default(),
         sign: false,
+        replaces_macho_signature: false,
     }
 }
 
@@ -489,7 +490,7 @@ fn saved_plan_with_changed_or_missing_policy_version_requires_replanning() {
         }
         let error = Plan::from_json(&plan.to_string()).unwrap_err().to_string();
         assert!(error.contains("policy data changed"), "{error}");
-        assert!(error.contains("current version 2"), "{error}");
+        assert!(error.contains("current version 3"), "{error}");
         assert!(error.contains("re-run libferry plan"), "{error}");
     }
 }

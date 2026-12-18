@@ -439,11 +439,27 @@ fn replacing_non_adhoc_signature_requires_consent() {
             .contains("signature-loss consent")
     );
     config.allow_macho_signature_loss = true;
-    let bundle = plan(&config).unwrap();
+    let mut bundle = plan(&config).unwrap();
+    assert!(
+        bundle
+            .files
+            .iter()
+            .any(|file| file.replaces_macho_signature)
+    );
     assert!(
         bundle
             .warnings
             .iter()
             .any(|w| w.message.contains("signature and entitlements"))
+    );
+    bundle.config.allow_macho_signature_loss = false;
+    let saved = serde_json::to_string(&bundle).unwrap();
+    let loaded: libferry::model::Plan = serde_json::from_str(&saved).unwrap();
+    assert!(
+        loaded
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Mach-O signature replacement lacks consent")
     );
 }

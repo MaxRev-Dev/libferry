@@ -305,6 +305,8 @@ pub struct PlannedFile {
     pub imports: Vec<ResolvedImport>,
     pub edits: Edits,
     pub sign: bool,
+    #[serde(default)]
+    pub replaces_macho_signature: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,7 +323,7 @@ pub struct Plan {
 }
 
 // Increment whenever reviewed policy data changes.
-const POLICY_DATA_VERSION: u32 = 2;
+const POLICY_DATA_VERSION: u32 = 3;
 
 impl Plan {
     pub fn new(config: Config, files: Vec<PlannedFile>, warnings: Vec<Diagnostic>) -> Result<Self> {
@@ -419,6 +421,16 @@ impl Plan {
                 && self.target.format() != BinaryFormat::Pe
             {
                 return Err(Error::new(format!("PE-only edit for {}", file.destination)));
+            }
+            if file.replaces_macho_signature
+                && (!file.sign
+                    || self.target.format() != BinaryFormat::MachO
+                    || !self.config.allow_macho_signature_loss)
+            {
+                return Err(Error::new(format!(
+                    "Mach-O signature replacement lacks consent: {}",
+                    file.destination
+                )));
             }
             if file.edits.remove_pe_signature && !self.config.allow_pe_signature_loss {
                 return Err(Error::new(format!(
