@@ -148,6 +148,47 @@ fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
     Ok(binary)
 }
 
+type LoadSegment = (u64, u64, u64, u64, u64);
+
+fn load_segments(binary: &elf::Binary) -> Vec<LoadSegment> {
+    binary
+        .segments()
+        .filter(|s| s.p_type() == elf::segment::Type::LOAD)
+        .map(|s| {
+            (
+                s.file_offset(),
+                s.virtual_address(),
+                s.physical_size(),
+                s.virtual_size(),
+                s.alignment(),
+            )
+        })
+        .collect()
+}
+
+fn valid_load_layout(segments: &[LoadSegment], minimum_alignment: u64) -> bool {
+    for (index, &(offset, address, filesz, memsz, align)) in segments.iter().enumerate() {
+        if align < minimum_alignment
+            || (align > 1 && offset % align != address % align)
+            || filesz > memsz
+        {
+            return false;
+        }
+        let Some(end) = address.checked_add(memsz) else {
+            return false;
+        };
+        for &(_, other, _, other_size, _) in &segments[..index] {
+            let Some(other_end) = other.checked_add(other_size) else {
+                return false;
+            };
+            if memsz != 0 && other_size != 0 && address < other_end && other < end {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn inspect_binary(binary: &elf::Binary, path: &Path, target: Target) -> Result<BinaryMetadata> {
     let mut imports = Vec::new();
     let mut self_identity = None;
@@ -452,6 +493,11 @@ impl EditingBackend for LiefBackend {
             BinaryFormat::Elf => {}
         }
         let mut binary = parse(staged, target)?;
+        let original_alignment = load_segments(&binary)
+            .iter()
+            .map(|s| s.4)
+            .max()
+            .unwrap_or(0);
         let original = inspect_binary(&binary, staged, target)?;
         let mut expected = expected_metadata(original.clone(), edits)
             .map_err(|e| binary_error(staged, target, e.to_string()))?;
@@ -567,6 +613,16 @@ impl EditingBackend for LiefBackend {
             && patch_elf_version_base(staged, &reparsed, identity)?
         {
             reparsed = parse(staged, target)?;
+        }
+        if !valid_load_layout(&load_segments(&reparsed), original_alignment) {
+            return Err(binary_error(
+                staged,
+                target,
+                format!(
+                    "ELF write verification failed: invalid PT_LOAD layout in {}",
+                    staged.display()
+                ),
+            ));
         }
         let mut actual = inspect_binary(&reparsed, staged, target)?;
         for import in expected.imports.iter_mut().chain(&mut actual.imports) {
@@ -1130,4 +1186,26 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod load_layout_tests {
+    use super::valid_load_layout;
+
+    #[test]
+    fn verifies_load_segment_invariants() {
+        let valid = [
+            (0, 0x10000, 0x1000, 0x2000, 0x1000),
+            (0x2000, 0x12000, 0x1000, 0x1000, 0x1000),
+        ];
+        assert!(valid_load_layout(&valid, 0x1000));
+        assert!(!valid_load_layout(&[(1, 0, 1, 1, 0x1000)], 0x1000));
+        assert!(!valid_load_layout(&valid, 0x10000));
+        assert!(!valid_load_layout(&[(0, 0, 2, 1, 0x1000)], 0x1000));
+        assert!(!valid_load_layout(
+            &[(0, 0, 1, 0x2000, 0x1000), (0x1000, 0x1000, 1, 1, 0x1000)],
+            0x1000
+        ));
+        assert!(!valid_load_layout(&[(0, u64::MAX, 0, 1, 1)], 1));
+    }
 }
