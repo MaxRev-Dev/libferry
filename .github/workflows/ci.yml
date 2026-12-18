@@ -135,3 +135,6 @@ jobs:
             Pop-Location
           }
           if ($failed) { exit 1 }
+      - name: Load real bundled GDAL on Unix
+        if: matrix.rid != 'win-x64'
+        run: python3 scripts/check-gdal-unix.py
