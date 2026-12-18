@@ -305,3 +305,40 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
     assert!(check(&config).unwrap().success());
     assert_eq!(fs::read(source).unwrap(), invalid);
 }
+
+#[cfg(unix)]
+#[test]
+fn published_bundle_root_and_file_are_readable() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries/osx-x64/libc-fixture.1.dylib");
+    let config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxX64),
+            output: Some(root.join("bundle")),
+            seeds: Some(vec![Seed {
+                path: source,
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    apply(&plan(&config).unwrap()).unwrap();
+    fs::create_dir(root.join("normal")).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&config.output), mode(&root.join("normal")));
+    if mode(&root.join("normal")) == 0o755 {
+        assert_eq!(mode(&config.output) & 0o055, 0o055);
+        assert_eq!(
+            mode(&config.output.join("libc-fixture.1.dylib")) & 0o044,
+            0o044
+        );
+    }
+}

@@ -276,6 +276,25 @@ pub fn apply(plan: &Plan) -> Result<()> {
             errors.join("\n")
         )));
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let probe = tempfile::Builder::new()
+            .prefix(".libferry-mode-")
+            .tempdir_in(staging.path())
+            .map_err(|e| io_error("create mode probe", staging.path(), e))?;
+        let directory = probe.path().join("directory");
+        fs::create_dir(&directory).map_err(|e| io_error("create mode probe", &directory, e))?;
+        let mode = fs::metadata(&directory)
+            .map_err(|e| io_error("inspect mode probe", &directory, e))?
+            .permissions()
+            .mode();
+        probe
+            .close()
+            .map_err(|e| io_error("remove mode probe", staging.path(), e))?;
+        fs::set_permissions(staging.path(), fs::Permissions::from_mode(mode & 0o777))
+            .map_err(|e| io_error("set bundle root permissions", staging.path(), e))?;
+    }
     // Atomically fail rather than replace an empty output directory created
     // while staging on Linux/macOS. Other hosts use the best-effort check
     // below; the absence check and rename are not a single atomic action.
