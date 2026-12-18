@@ -496,7 +496,7 @@ impl EditingBackend for LiefBackend {
         let original_alignment = load_segments(&binary)
             .iter()
             .map(|s| s.4)
-            .max()
+            .min()
             .unwrap_or(0);
         let original = inspect_binary(&binary, staged, target)?;
         let mut expected = expected_metadata(original.clone(), edits)
@@ -1199,6 +1199,11 @@ mod load_layout_tests {
             (0x2000, 0x12000, 0x1000, 0x1000, 0x1000),
         ];
         assert!(valid_load_layout(&valid, 0x1000));
+        let mixed = [
+            (0, 0, 0x1000, 0x1000, 0x1000),
+            (0x200000, 0x200000, 0x1000, 0x1000, 0x200000),
+        ];
+        assert!(valid_load_layout(&mixed, 0x1000));
         assert!(!valid_load_layout(&[(1, 0, 1, 1, 0x1000)], 0x1000));
         assert!(!valid_load_layout(&valid, 0x10000));
         assert!(!valid_load_layout(&[(0, 0, 2, 1, 0x1000)], 0x1000));
