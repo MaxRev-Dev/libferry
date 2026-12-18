@@ -155,7 +155,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                     seen_extras.insert(destination);
                     return Ok(());
                 }
-                let metadata = inspect(config, &path)?;
+                let metadata = inspect(config, &path, &mut findings)?;
                 let plugin = extras.get(destination.as_str()) == Some(&ExtraKind::Plugin);
                 if plugin && metadata.role != FileRole::Library {
                     return Err(Error::new("native plugin must be a library"));

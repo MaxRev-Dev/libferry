@@ -3,6 +3,8 @@
 schema_version = 1
 id = "linux-gnu"
 glibc_floor = "2.35"
+glibcxx_floor = "3.4.30"
+cxxabi_floor = "1.3.13"
 hard = [
     "libc.so.*", "libm.so.*", "libmvec.so.*", "libpthread.so.*",
     "libdl.so.*", "librt.so.*", "libanl.so.*", "libutil.so.*",

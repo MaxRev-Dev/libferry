@@ -66,12 +66,21 @@ pub(crate) fn canonical_file(path: &Path) -> Result<PathBuf> {
     Ok(source)
 }
 
-pub(crate) fn inspect(config: &Config, source: &Path) -> Result<BinaryMetadata> {
+pub(crate) fn inspect(
+    config: &Config,
+    source: &Path,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<BinaryMetadata> {
     let metadata = LiefBackend.inspect(source, config.target)?;
-    config
+    let version_warnings = config
         .policy
         .check_versions(&metadata)
         .map_err(|e| contextual(e, config, source, None))?;
+    warnings.extend(
+        version_warnings
+            .into_iter()
+            .map(|warning| contextual(Error(warning), config, source, None).0),
+    );
     let basename = source
         .file_name()
         .and_then(|s| s.to_str())
@@ -141,7 +150,7 @@ pub(crate) fn discover(
         let metadata = if let Some(node) = nodes.get(&source) {
             node.metadata.clone()
         } else {
-            inspect(config, &source)?
+            inspect(config, &source, warnings)?
         };
         let executable = if metadata.role == FileRole::Executable && executable.is_none() {
             Some(loaded.clone())

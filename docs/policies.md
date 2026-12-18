@@ -24,8 +24,9 @@ supported GNU target. Soft-exclude only the standard compiler runtimes
 Expat libraries exist on an arbitrary glibc host: unlike a manylinux Python
 wheel, this general-purpose bundler should stage those dependencies unless
 the caller excludes them. System exclusions are availability assumptions, not
-runtime verification. Consumer runtime requirements beyond GLIBC (e.g.
-GLIBCXX) remain the caller's responsibility.
+runtime verification. Requirements above GLIBCXX 3.4.30 or CXXABI 1.3.13
+produce warnings, reflecting the Ubuntu 22.04 GCC 12 libstdc++ baseline.
+Other runtime requirements remain the caller's responsibility.
 
 The reviewed policy is shipped locally; no downloads occur at runtime.
 The retained AUDITWHEEL-LICENSE and DELVEWHEEL-LICENSE files are extracts

@@ -588,6 +588,8 @@ struct LinuxPolicyData {
     schema_version: SchemaVersion,
     id: String,
     glibc_floor: String,
+    glibcxx_floor: String,
+    cxxabi_floor: String,
     hard: Vec<String>,
     soft: Vec<String>,
     targets: BTreeMap<Target, LinuxTargetPolicy>,
@@ -806,9 +808,12 @@ impl Policy {
         Ok(self.rules.iter().find(matched).map(|r| r.id.clone()))
     }
 
-    pub(crate) fn check_versions(&self, metadata: &crate::model::BinaryMetadata) -> Result<()> {
+    pub(crate) fn check_versions(
+        &self,
+        metadata: &crate::model::BinaryMetadata,
+    ) -> Result<Vec<crate::model::Diagnostic>> {
         if metadata.format != crate::model::BinaryFormat::Elf {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let version = |s: &str| -> Option<Vec<u32>> {
             let mut parts: Vec<u32> = s
@@ -835,8 +840,23 @@ impl Policy {
             .get(&target)
             .ok_or_else(|| Error::new("missing target glibc policy"))?
             .glibc_versions;
+        let mut warnings = Vec::new();
         for import in &metadata.imports {
             for requirement in &import.version_requirements {
+                for (prefix, floor) in [
+                    ("GLIBCXX_", &data.glibcxx_floor),
+                    ("CXXABI_", &data.cxxabi_floor),
+                ] {
+                    if let Some(required) = requirement.strip_prefix(prefix)
+                        && version(required).is_some_and(|v| version(floor).is_some_and(|f| v > f))
+                    {
+                        let mut warning =
+                            Error::new(format!("{requirement} exceeds {prefix} floor {floor}")).0;
+                        warning.severity = crate::model::Severity::Warning;
+                        warning.dependency = Some(import.name.clone());
+                        warnings.push(warning);
+                    }
+                }
                 if let Some(required) = requirement.strip_prefix("GLIBC_")
                     && version(required).is_none_or(|v| {
                         v > floor
@@ -853,6 +873,62 @@ impl Policy {
                 }
             }
         }
-        Ok(())
+        Ok(warnings)
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::Policy;
+    use crate::model::{
+        Abi, Architecture, BinaryFormat, BinaryMetadata, FileRole, Import, ImportKind, Severity,
+        SignatureState,
+    };
+
+    fn metadata(requirement: &str) -> BinaryMetadata {
+        BinaryMetadata {
+            format: BinaryFormat::Elf,
+            architecture: Architecture::X64,
+            abi: Abi::Gnu,
+            role: FileRole::Library,
+            fat_input: false,
+            imports: vec![Import {
+                name: "libstdc++.so.6".into(),
+                kind: ImportKind::Normal,
+                symbols: vec![],
+                version_requirements: vec![requirement.into()],
+            }],
+            imported_symbols: vec![],
+            self_identity: None,
+            rpath: vec![],
+            runpath: None,
+            signature: SignatureState::NotApplicable,
+            signature_error: None,
+        }
+    }
+
+    #[test]
+    fn compiler_runtime_versions_warn_above_floor() {
+        let policy = Policy::default();
+        for requirement in ["GLIBCXX_3.4.32", "CXXABI_1.3.14"] {
+            let warnings = policy.check_versions(&metadata(requirement)).unwrap();
+            assert_eq!(warnings.len(), 1);
+            assert_eq!(warnings[0].severity, Severity::Warning);
+            assert!(warnings[0].message.contains(requirement));
+        }
+        for requirement in [
+            "GLIBCXX_3.4.29",
+            "GLIBCXX_3.4.30",
+            "CXXABI_1.3.13",
+            "GLIBC_2.35",
+        ] {
+            assert!(
+                policy
+                    .check_versions(&metadata(requirement))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(policy.check_versions(&metadata("GLIBC_2.36")).is_err());
     }
 }

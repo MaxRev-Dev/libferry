@@ -118,7 +118,8 @@ pub fn apply(plan: &Plan) -> Result<()> {
         permissions.set_readonly(false);
         fs::set_permissions(&staged, permissions)
             .map_err(|e| io_error("make staged native file writable", &staged, e))?;
-        let original = resolve::inspect(&plan.config, &staged).map_err(staged_error)?;
+        let original =
+            resolve::inspect(&plan.config, &staged, &mut Vec::new()).map_err(staged_error)?;
         if original.role != file.role
             && !(file.role == FileRole::Plugin && original.role == FileRole::Library)
         {
