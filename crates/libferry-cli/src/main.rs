@@ -34,6 +34,9 @@ enum Commands {
         /// Allow edits that remove Authenticode signatures from PE files.
         #[arg(long)]
         allow_pe_signature_loss: bool,
+        /// Allow replacing Mach-O signatures and entitlements with ad-hoc signatures.
+        #[arg(long)]
+        allow_macho_signature_loss: bool,
         /// Rename internal bundled libraries, preserving entry/keep names.
         #[arg(long, value_enum)]
         rename: Option<CliRenameMode>,
@@ -103,6 +106,7 @@ fn configuration(
     rename: Option<RenamePatch>,
     redist_roots: Vec<PathBuf>,
     allow_pe_signature_loss: bool,
+    allow_macho_signature_loss: bool,
 ) -> Result<Config> {
     let cwd = std::env::current_dir().map_err(|e| Error::new(format!("current directory: {e}")))?;
     let file = settings
@@ -146,6 +150,7 @@ fn configuration(
             search_roots: (!roots.is_empty()).then_some(roots),
             redist_roots: (!redist_roots.is_empty()).then_some(redist_roots),
             allow_pe_signature_loss: allow_pe_signature_loss.then_some(true),
+            allow_macho_signature_loss: allow_macho_signature_loss.then_some(true),
             rename,
             ..Default::default()
         },
@@ -177,6 +182,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             search_roots,
             redist_roots,
             allow_pe_signature_loss,
+            allow_macho_signature_loss,
             rename,
             suffix,
             keep,
@@ -195,6 +201,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 }),
                 redist_roots,
                 allow_pe_signature_loss,
+                allow_macho_signature_loss,
             )
             .map_err(config_error)?;
             if config.seeds.is_empty()
@@ -269,8 +276,16 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Check { settings, json } => {
-            let config = configuration(settings, Vec::new(), Vec::new(), None, Vec::new(), false)
-                .map_err(config_error)?;
+            let config = configuration(
+                settings,
+                Vec::new(),
+                Vec::new(),
+                None,
+                Vec::new(),
+                false,
+                false,
+            )
+            .map_err(config_error)?;
             let report = check(&config).map_err(operation)?;
             let success = report.success();
             if json {

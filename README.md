@@ -83,3 +83,5 @@ Licensed MIT OR Apache-2.0; see [MIT](LICENSE-MIT),
 [Apache-2.0](LICENSE-APACHE) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
 Data extras may specify a non-empty source directory. Its regular files are recursively copied under the relative destination; symlinks are skipped. Plugin extras must be individual files.
+
+Replacing a Mach-O signature with an ad-hoc signature requires `allow_macho_signature_loss = true` in the config or `--allow-macho-signature-loss` on `plan` if the original signature is non-ad-hoc or contains entitlements.

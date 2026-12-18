@@ -280,6 +280,7 @@ pub struct ConfigPatch {
     pub rename: Option<RenamePatch>,
     pub layout: Option<LayoutPatch>,
     pub allow_pe_signature_loss: Option<bool>,
+    pub allow_macho_signature_loss: Option<bool>,
     pub extras: Option<Vec<Extra>>,
 }
 
@@ -387,6 +388,8 @@ pub struct Config {
     pub rename: Rename,
     pub layout: Layout,
     pub allow_pe_signature_loss: bool,
+    #[serde(default)]
+    pub allow_macho_signature_loss: bool,
     pub extras: Vec<Extra>,
 }
 
@@ -444,6 +447,10 @@ impl Config {
             allow_pe_signature_loss: cli
                 .allow_pe_signature_loss
                 .or(file.allow_pe_signature_loss)
+                .unwrap_or(false),
+            allow_macho_signature_loss: cli
+                .allow_macho_signature_loss
+                .or(file.allow_macho_signature_loss)
                 .unwrap_or(false),
             extras: cli.extras.or(file.extras).unwrap_or_default(),
         };

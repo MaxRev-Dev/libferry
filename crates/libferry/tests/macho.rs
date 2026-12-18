@@ -389,3 +389,61 @@ fn rewritten_macho_without_signature_room_is_rejected() {
         "{error}"
     );
 }
+
+#[test]
+fn replacing_non_adhoc_signature_requires_consent() {
+    use libferry::sign::{AppleSigner, SigningBackend};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let input = root.join("input");
+    fs::create_dir(&input).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    for entry in fs::read_dir(fixtures).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), input.join(entry.file_name())).unwrap();
+    }
+    let signed = input.join("liba.dylib");
+    AppleSigner.sign_ad_hoc(&signed).unwrap();
+    let mut config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(Target::OsxArm64),
+            output: Some(root.join("bundle")),
+            search_roots: Some(vec![input.clone()]),
+            seeds: Some(vec![Seed {
+                path: signed.clone(),
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    config.rename.mode = RenameMode::Suffix;
+    config.rename.suffix = Some("-test".into());
+    assert!(plan(&config).is_ok());
+    let mut bytes = fs::read(&signed).unwrap();
+    let offset = bytes
+        .windows(4)
+        .position(|w| w == [0xfa, 0xde, 0x0c, 0x02])
+        .unwrap();
+    let flags = u32::from_be_bytes(bytes[offset + 12..offset + 16].try_into().unwrap());
+    bytes[offset + 12..offset + 16].copy_from_slice(&(flags & !2).to_be_bytes());
+    fs::write(&signed, bytes).unwrap();
+    assert!(
+        plan(&config)
+            .unwrap_err()
+            .to_string()
+            .contains("signature-loss consent")
+    );
+    config.allow_macho_signature_loss = true;
+    let bundle = plan(&config).unwrap();
+    assert!(
+        bundle
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("signature and entitlements"))
+    );
+}
