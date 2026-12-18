@@ -1097,11 +1097,13 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
                 .ok_or_else(|| Error::new("cannot add Mach-O LC_RPATH"))?;
         }
     }
+    write_lief_result(path, target, binary.write_to_bytes())?;
+    let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
     // An unsigned image needs room for the 16-byte signature command.
     // A signed image already has that slot; preserve it for the signer.
-    if binary.code_signature().is_none() {
-        let end = 32 + u64::from(binary.header().sizeof_cmds());
-        let first_section = binary
+    if actual_binary.code_signature().is_none() {
+        let end = 32 + u64::from(actual_binary.header().sizeof_cmds());
+        let first_section = actual_binary
             .sections()
             .filter_map(|s| {
                 use lief::generic::Section;
@@ -1117,8 +1119,6 @@ fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
             ));
         }
     }
-    write_lief_result(path, target, binary.write_to_bytes())?;
-    let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
     let actual = inspect_macho(&actual_binary, actual_fat, path, target)?;
     expected.signature = actual.signature;
     expected.signature_error = actual.signature_error.clone();

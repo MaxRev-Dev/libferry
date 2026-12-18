@@ -342,3 +342,50 @@ fn published_bundle_root_and_file_are_readable() {
         );
     }
 }
+
+#[test]
+fn rewritten_macho_without_signature_room_is_rejected() {
+    use libferry::model::Edits;
+    use lief::generic::Section;
+    use lief::macho::commands::{Command, Commands, LoadCommandTypes};
+    let temp = tempfile::tempdir().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries/osx-x64/libc-fixture.1.dylib");
+    let path = temp.path().join("tight.dylib");
+    fs::copy(&source, &path).unwrap();
+    let fat = lief::macho::FatBinary::parse(&path).unwrap();
+    let binary = fat.iter().next().unwrap();
+    let first_section = binary
+        .sections()
+        .filter_map(|s| (s.offset() > 0 && s.size() > 0).then_some(s.offset()))
+        .min()
+        .unwrap();
+    let padding = first_section - 32 - u64::from(binary.header().sizeof_cmds());
+    let id_size = binary
+        .commands()
+        .find_map(|c| match c {
+            Commands::Dylib(d) if matches!(d.command_type(), LoadCommandTypes::IdDylib) => {
+                Some(u64::from(d.size()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    // Grow LC_ID_DYLIB so the written image keeps only 8 bytes of padding:
+    // enough that LIEF does not shift sections, too little for the signer.
+    let name_len = id_size + padding - 8 - 24 - 1;
+    let prefix = "@loader_path/";
+    let edits = Edits {
+        self_identity: Some(format!(
+            "{prefix}{}",
+            "x".repeat(name_len as usize - prefix.len())
+        )),
+        ..Default::default()
+    };
+    let error = LiefBackend.edit(&path, Target::OsxX64, &edits).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("insufficient Mach-O header padding for signature command"),
+        "{error}"
+    );
+}
