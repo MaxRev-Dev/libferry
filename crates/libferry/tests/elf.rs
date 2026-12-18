@@ -689,6 +689,65 @@ fn data_directory_expands_and_checks_nested_files() {
     );
     assert!(check(&ws.config).unwrap().success());
     fs::remove_dir_all(&data).unwrap();
+    assert!(check(&ws.config).unwrap().success());
+    assert!(
+        plan(&ws.config)
+            .unwrap_err()
+            .to_string()
+            .contains(&data.display().to_string())
+    );
     fs::create_dir(&data).unwrap();
     assert!(plan(&ws.config).unwrap_err().to_string().contains("empty"));
+}
+
+#[test]
+fn data_directory_rejects_collisions_and_unsafe_names() {
+    use libferry::config::{Extra, ExtraKind};
+    let mut ws = Workspace::new(Target::LinuxX64, "fixture");
+    let data = ws.root.join("data");
+    fs::create_dir(&data).unwrap();
+    fs::write(data.join("a.txt"), b"a").unwrap();
+    ws.config.extras.push(Extra {
+        source: data.clone(),
+        kind: ExtraKind::Data,
+        destination: "share/data".into(),
+    });
+    ws.config.extras.push(Extra {
+        source: data.join("a.txt"),
+        kind: ExtraKind::Data,
+        destination: "share/data/a.txt".into(),
+    });
+    assert!(
+        plan(&ws.config)
+            .unwrap_err()
+            .to_string()
+            .contains("conflicting extra destination")
+    );
+    ws.config.extras.pop();
+    #[cfg(unix)]
+    {
+        fs::write(data.join("bad\\name"), b"bad").unwrap();
+        assert!(plan(&ws.config).unwrap_err().to_string().contains("unsafe"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn data_directory_rejects_symlinks_with_path() {
+    use libferry::config::{Extra, ExtraKind};
+    let mut ws = Workspace::new(Target::LinuxX64, "fixture");
+    let data = ws.root.join("data");
+    fs::create_dir(&data).unwrap();
+    let link = data.join("link");
+    std::os::unix::fs::symlink("missing", &link).unwrap();
+    ws.config.extras.push(Extra {
+        source: data,
+        kind: ExtraKind::Data,
+        destination: "share/data".into(),
+    });
+    let error = plan(&ws.config).unwrap_err().to_string();
+    assert!(
+        error.contains("symlink") && error.contains(&link.display().to_string()),
+        "{error}"
+    );
 }

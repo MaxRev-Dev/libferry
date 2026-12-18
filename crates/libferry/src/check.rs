@@ -114,8 +114,8 @@ pub fn check(config: &Config) -> Result<CheckReport> {
     }
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut members = BTreeMap::new();
-    let expanded_extras = crate::config::expand_extras(&config.extras)?;
-    let extras: BTreeMap<_, _> = expanded_extras
+    let extras: BTreeMap<_, _> = config
+        .extras
         .iter()
         .map(|extra| (extra.destination.as_str(), extra.kind))
         .collect();
@@ -145,14 +145,20 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                         "bundle members must be regular files (no symlinks)",
                     ));
                 }
-                if extras.get(destination.as_str()) == Some(&ExtraKind::Data) {
+                if let Some((extra, _)) = extras.iter().find(|(extra, kind)| {
+                    **kind == ExtraKind::Data
+                        && (destination == **extra
+                            || destination
+                                .strip_prefix(**extra)
+                                .is_some_and(|rest| rest.starts_with('/')))
+                }) {
                     crate::backend::validate_data(&path)?;
                     if members.contains_key(&key(&destination))
                         || !data_members.insert(key(&destination))
                     {
                         return Err(Error::new("duplicate bundle member name on target"));
                     }
-                    seen_extras.insert(destination);
+                    seen_extras.insert((*extra).to_owned());
                     return Ok(());
                 }
                 let metadata = inspect(config, &path, &mut findings)?;

@@ -47,7 +47,10 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                 .file_type()
                 .map_err(|e| crate::plan::io_error("inspect data extra", &path, e))?;
             if kind.is_symlink() {
-                continue;
+                return Err(Error::new(format!(
+                    "data directory contains a symlink: {}",
+                    path.display()
+                )));
             }
             if kind.is_dir() {
                 visit(root, &path, destination, out)?;
@@ -55,10 +58,15 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                 let relative = path
                     .strip_prefix(root)
                     .map_err(|_| Error::new("invalid data extra path"))?;
-                let relative = relative
-                    .to_str()
-                    .ok_or_else(|| Error::new("data extra path is not UTF-8"))?;
-                let dest = format!("{destination}/{relative}");
+                let parts = relative
+                    .components()
+                    .map(|part| {
+                        part.as_os_str()
+                            .to_str()
+                            .ok_or_else(|| Error::new("data extra path is not UTF-8"))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let dest = format!("{destination}/{}", parts.join("/"));
                 validate_relative_path(&dest, false)?;
                 out.push(Extra {
                     source: path,
@@ -66,14 +74,19 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                     destination: dest,
                 });
             } else {
-                return Err(Error::new("data directory contains a non-regular file"));
+                return Err(Error::new(format!(
+                    "data directory contains a non-regular file: {}",
+                    path.display()
+                )));
             }
         }
         Ok(())
     }
     let mut result = Vec::new();
     for extra in extras {
-        if extra.kind == ExtraKind::Data && extra.source.is_dir() {
+        let metadata = std::fs::metadata(&extra.source)
+            .map_err(|e| crate::plan::io_error("inspect extra source", &extra.source, e))?;
+        if extra.kind == ExtraKind::Data && metadata.is_dir() {
             let start = result.len();
             visit(
                 &extra.source,
@@ -673,6 +686,15 @@ fn linux_policy() -> Result<LinuxPolicyData> {
     let data: LinuxPolicyData = toml::from_str(include_str!("../data/policies/linux-gnu.toml"))
         .map_err(|e| Error::new(format!("parse linux policy: {e}")))?;
     let _ = data.schema_version;
+    for (name, floor) in [
+        ("glibcxx", &data.glibcxx_floor),
+        ("cxxabi", &data.cxxabi_floor),
+    ] {
+        let parts: Vec<_> = floor.split('.').collect();
+        if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.parse::<u32>().is_err()) {
+            return Err(Error::new(format!("invalid reviewed {name} floor")));
+        }
+    }
     Ok(data)
 }
 
