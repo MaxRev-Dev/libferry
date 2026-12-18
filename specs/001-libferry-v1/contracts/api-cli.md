@@ -25,7 +25,7 @@ clap binary libferry, three commands:
 
 | Command | Invocation |
 |---|---|
-| plan | libferry plan --target RID --seed PATH (repeat) --search-root DIR (repeat) --output DIR --plan-file PATH [--preset NAME_OR_PATH] [--config FILE] [--redist-root DIR] [--rename none/suffix/hash] [--suffix=-maxrev] [--keep GLOB (repeat)] [--allow-pe-signature-loss] |
+| plan | libferry plan --target RID --seed PATH (repeat) --search-root DIR (repeat) --output DIR --plan-file PATH [--preset NAME_OR_PATH] [--config FILE] [--redist-root DIR] [--rename none/suffix/hash] [--suffix=-maxrev] [--keep GLOB (repeat)] [--allow-pe-signature-loss] [--allow-macho-signature-loss] |
 | apply | libferry apply --plan-file PATH |
 | check | libferry check --target RID --output DIR [--preset NAME_OR_PATH] [--config FILE] [--json] |
 

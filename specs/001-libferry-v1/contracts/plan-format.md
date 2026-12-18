@@ -10,7 +10,7 @@ host paths, destination paths relative to output. No cross-host replay promise.
 | policy_version | integer identifying reviewed policy data; missing or mismatched versions require replanning |
 | target | canonical RID |
 | output_root | absent host directory |
-| config | resolved layout, rename and policy rules, roots and PE consent |
+| config | resolved layout, rename and policy rules, roots and PE/Mach-O consent |
 | files | array of planned files |
 | warnings | contextual messages (e.g. absent weak dependency) |
 
@@ -19,7 +19,7 @@ kind (native or data), resolved import entries (old name/kind, bundled target
 file or excluded system rule or missing weak edge), required edits and whether
 to sign. Required edits record new import names, self-identity, lookup paths
 and version-dependency changes when applicable, plus requested Mach-O slice
-selection when input is fat and consented PE signature removal if necessary.
+selection when input is fat, consented PE signature removal, and whether a Mach-O edit replaces a significant signature.
 PE edit backend choice is recorded. This is one target graph expressed by file
 and import entries; forwarded PE exports are required import edges with kind
 `forward` and the resolved DLL basename including `.dll`. No separate graph

@@ -5,7 +5,7 @@ Use a small set of backend-neutral structs, not separate services or registries.
 | Entity | Fields and rules |
 |---|---|
 | Target | One of five RIDs; derive OS, architecture and ABI. Thin Mach-O output; inspect only requested slice in a fat input. |
-| Config | Explicit target, seeds, ordered search/redist roots, target path mappings, optional executable context, output path, selected literal layout, policies, rename mode/keep patterns, extras and PE signature-loss consent. |
+| Config | Explicit target, seeds, ordered search/redist roots, target path mappings, optional executable context, output path, selected literal layout, policies, rename mode/keep patterns, extras and PE and Mach-O signature-loss consent. |
 | Seed / extra | Host source path, role (library/executable/plugin/data), optional relative destination; native plugins add seeds, data copied byte-for-byte. |
 | BinaryMetadata | Format/architecture, imports (kind/name, required or weak), self-identity, lookup paths, relevant symbols/version requirements, signature state. Only selected architecture; no public LIEF types. |
 | Dependency | Importer, original import name/kind, resolved source or system rule or optional-missing reason; enough context during traversal for loader order. |

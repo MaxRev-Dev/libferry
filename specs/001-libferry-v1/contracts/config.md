@@ -20,7 +20,7 @@ paths in config are relative to that file; CLI paths relative to invocation cwd.
 | layout | literal library_dir, executable_dir, plugin_dir and data_dir; Mach-O identity style loader_relative or rpath |
 | allow_pe_signature_loss | bool, false by default |
 | allow_macho_signature_loss | bool, false by default; permits replacing non-ad-hoc signatures or entitlements |
-| extras | array of source path, kind data/plugin, relative destination; data sources may be non-empty directories recursively expanded beneath destination (symlinks skipped), plugin sources must be files |
+| extras | array of source path, kind data/plugin, relative destination; data sources may be non-empty directories recursively expanded beneath destination (symlinks rejected), plugin sources must be files |
 
 Use simple basename globs, case-insensitive for PE. Hash is hyphen + first
 16 lowercase hex SHA-256 characters of original bytes; suffix is a

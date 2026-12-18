@@ -113,7 +113,8 @@ or implicit environment lookup.
 | `rename` | `mode` (none/suffix/hash), `suffix` (required only for suffix mode), `keep` basename globs |
 | `layout` | Literal output-relative `library_dir`, `executable_dir`, `plugin_dir`, `data_dir`; `macho_identity_style` (loader_relative/rpath) |
 | `allow_pe_signature_loss` | Boolean, false by default; consent to removing Authenticode signatures |
-| `extras` | Array of tables with `source`, `kind` (data/plugin) and output-relative `destination` |
+| `allow_macho_signature_loss` | Boolean, false by default; consent to replacing significant Mach-O signatures; also `--allow-macho-signature-loss` on `plan` |
+| `extras` | Array of tables with `source`, `kind` (data/plugin) and output-relative `destination`; data sources may be non-empty directories, recursively expanded and sorted by destination, including hidden files; symlinks are rejected. Plugin sources must be files |
 
 For CLI arguments see `libferry plan --help`, `libferry apply --help` and
 `libferry check --help`. Exit codes are 0 for success, 1 for operation or
@@ -169,8 +170,9 @@ ids = ["linux-gnu"]
   libferry diagnostics and re-parse verification.
 - ELF targets are glibc only (default minimum 2.35); no host library lookup.
   Paths use explicit mappings and `$ORIGIN` rather than guessing distribution
-  values for `$LIB` or `$PLATFORM`. GLIBCXX, CXXABI, GCC and other non-GLIBC
-  runtime version compatibility remains the caller's responsibility.
+  values for `$LIB` or `$PLATFORM`. GLIBCXX and CXXABI requirements above the
+  reviewed floors produce warnings; GCC and other runtime compatibility remains
+  the caller's responsibility.
   See [policy provenance](policies.md).
 - PE uses case-insensitive names and a flat loading directory. VC runtime
   DLLs come from explicit roots. Forwarded export targets, including ordinal
@@ -193,7 +195,9 @@ ids = ["linux-gnu"]
   LC_RPATH. Absent weak imports warn. Edits/signing need sufficient
   load-command space (for example, link with `-Wl,-headerpad,0x1000`). Modified, unsigned or invalidly
   signed images are ad-hoc signed and verified via apple-codesign, not
-  native utilities.
+  native utilities. Replacing a non-ad-hoc signature, or one containing a CMS
+  blob or entitlements, requires `allow_macho_signature_loss = true` or
+  `--allow-macho-signature-loss` on `plan`.
   This checks embedded CodeDirectory integrity, not Developer-ID trust,
   notarization or whole-app resource sealing.
 - Destination collision checks follow the target: Windows and macOS names
