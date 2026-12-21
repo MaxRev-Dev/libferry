@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
+/// The only schema version accepted in TOML configs, presets and JSON plans.
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// The independently versioned TOML and JSON v1 schemas.
@@ -39,16 +40,33 @@ impl From<SchemaVersion> for u32 {
 }
 
 /// A canonical supported target, independent of the host.
+///
+/// Runtime identifiers parse with [`FromStr`] and print with [`fmt::Display`].
+///
+/// ```
+/// use libferry::Target;
+///
+/// let target: Target = "linux-arm64".parse()?;
+/// assert_eq!(target, Target::LinuxArm64);
+/// assert_eq!(target.to_string(), "linux-arm64");
+/// assert!("linux-musl-x64".parse::<Target>().is_err());
+/// # Ok::<(), libferry::Error>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Target {
+    /// `linux-x64`: 64-bit x86 Linux with glibc.
     #[serde(rename = "linux-x64")]
     LinuxX64,
+    /// `linux-arm64`: 64-bit Arm Linux with glibc.
     #[serde(rename = "linux-arm64")]
     LinuxArm64,
+    /// `osx-x64`: 64-bit x86 macOS.
     #[serde(rename = "osx-x64")]
     OsxX64,
+    /// `osx-arm64`: 64-bit Arm macOS.
     #[serde(rename = "osx-arm64")]
     OsxArm64,
+    /// `win-x64`: 64-bit x86 Windows.
     #[serde(rename = "win-x64")]
     WinX64,
 }
@@ -68,6 +86,7 @@ impl Target {
         case_key(name, self.os() != TargetOs::Linux)
     }
 
+    /// Operating system of the target.
     pub fn os(self) -> TargetOs {
         match self {
             Self::LinuxX64 | Self::LinuxArm64 => TargetOs::Linux,
@@ -76,6 +95,7 @@ impl Target {
         }
     }
 
+    /// CPU architecture of the target.
     pub fn architecture(self) -> Architecture {
         match self {
             Self::LinuxX64 | Self::OsxX64 | Self::WinX64 => Architecture::X64,
@@ -83,6 +103,7 @@ impl Target {
         }
     }
 
+    /// ABI implied by the operating system. Linux means GNU (glibc).
     pub fn abi(self) -> Abi {
         match self.os() {
             TargetOs::Linux => Abi::Gnu,
@@ -91,6 +112,7 @@ impl Target {
         }
     }
 
+    /// Native binary format the target loads.
     pub fn format(self) -> BinaryFormat {
         match self.os() {
             TargetOs::Linux => BinaryFormat::Elf,
@@ -127,80 +149,121 @@ impl FromStr for Target {
     }
 }
 
+/// Operating system family of a [`Target`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetOs {
+    /// Linux.
     Linux,
+    /// macOS.
     Macos,
+    /// Windows.
     Windows,
 }
 
+/// Supported CPU architectures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Architecture {
+    /// x86-64.
     X64,
+    /// AArch64.
     Arm64,
 }
 
+/// Binary interface of a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Abi {
+    /// Linux with glibc.
     Gnu,
+    /// macOS.
     Darwin,
+    /// Windows.
     Windows,
 }
 
+/// Native object file format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BinaryFormat {
+    /// Linux ELF.
     Elf,
+    /// macOS Mach-O.
     MachO,
+    /// Windows PE.
     Pe,
 }
 
+/// How a bundle member is used. It selects the default [`Layout`](crate::config::Layout) directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileRole {
+    /// A shared library.
     Library,
+    /// A program.
     Executable,
+    /// A library the application loads at run time.
     Plugin,
+    /// A file that is copied unchanged.
     Data,
 }
 
+/// Whether a planned file is inspected as a binary or only copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
+    /// An ELF, PE or Mach-O file.
     Native,
+    /// Any other file. Native binaries are rejected as data.
     Data,
 }
 
+/// The loader mechanism that names a dependency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportKind {
+    /// An ordinary load-time dependency.
     Normal,
+    /// A PE delay-load import.
     Delay,
+    /// A library named by a forwarded PE export.
     Forward,
+    /// A Mach-O weak library, which may be absent at run time.
     Weak,
+    /// A Mach-O re-exported library.
     ReExport,
+    /// A Mach-O upward dependency.
     Upward,
 }
 
+/// One dependency entry read from a binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Import {
+    /// Name or load path exactly as stored in the binary.
     pub name: String,
+    /// Loader mechanism of this entry.
     pub kind: ImportKind,
+    /// PE only: imported names, or `#N` for ordinals. Empty for ELF and Mach-O.
     pub symbols: Vec<String>,
+    /// ELF only: required symbol versions such as `GLIBC_2.17`.
     pub version_requirements: Vec<String>,
 }
 
+/// Code signature status found during inspection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignatureState {
+    /// The format is not checked for signatures (ELF).
     NotApplicable,
+    /// No signature.
     Absent,
+    /// A signature exists but was not verified (PE, or a fat Mach-O input).
     Present,
+    /// A thin Mach-O signature that passed verification.
     Valid,
+    /// A thin Mach-O signature that failed verification.
     Invalid,
 }
 
@@ -208,21 +271,28 @@ pub enum SignatureState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BinaryMetadata {
+    /// Object file format.
     pub format: BinaryFormat,
+    /// Architecture of the selected binary.
     pub architecture: Architecture,
+    /// ABI of the selected binary.
     pub abi: Abi,
     /// Library or executable, from the selected binary's header.
     pub role: FileRole,
+    /// True if the file is a Mach-O universal (fat) container.
     pub fat_input: bool,
+    /// Dependency entries, including PE delay-load and forwarder entries.
     pub imports: Vec<Import>,
     /// Imported symbols that cannot be attributed to a particular dependency
     /// (for example, ELF undefined dynamic symbols).
     pub imported_symbols: Vec<String>,
+    /// ELF SONAME, Mach-O install ID or PE export directory name.
     pub self_identity: Option<String>,
     /// ELF DT_RPATH or Mach-O LC_RPATH.
     pub rpath: Vec<String>,
     /// ELF DT_RUNPATH, distinguishing absence from an empty entry.
     pub runpath: Option<Vec<String>>,
+    /// Code signature status.
     pub signature: SignatureState,
     /// Verification diagnostic when a Mach-O signature is invalid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,43 +306,72 @@ impl BinaryMetadata {
     }
 }
 
+/// A dependency entry of a planned file and how it was resolved.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedImport {
+    /// Original name in the source binary, before any rename.
     pub name: String,
+    /// Loader mechanism of the entry.
     pub kind: ImportKind,
+    /// Where the dependency comes from.
     pub resolution: DependencyResolution,
 }
 
+/// Outcome of resolving one import.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DependencyResolution {
-    Bundled { destination: String },
-    System { rule: String },
-    MissingWeak { reason: String },
+    /// Satisfied by another file in the bundle.
+    Bundled {
+        /// Bundle-relative `/`-separated path of the provider.
+        destination: String,
+    },
+    /// Left to the target system by a policy rule. It is not copied.
+    System {
+        /// Identifier of the matching rule, or `user-exclude:PATTERN`.
+        rule: String,
+    },
+    /// A Mach-O weak dependency that was not found.
+    MissingWeak {
+        /// Why the dependency was left out.
+        reason: String,
+    },
 }
 
+/// A recorded change to one dependency name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportRename {
+    /// Name currently stored in the binary.
     pub old_name: String,
+    /// Name to write.
     pub new_name: String,
+    /// Selects the entry when the same name is used by several mechanisms.
     pub kind: ImportKind,
 }
 
+/// Renames the library in an ELF version requirement record. It must match an [`ImportRename`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VersionDependencyChange {
+    /// Library name currently in the record.
     pub old_name: String,
+    /// Library name to write.
     pub new_name: String,
 }
 
+/// How PE names are rewritten. [`plan`](crate::plan()) chooses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeEditBackend {
+    /// New names fit in the space of the old ones.
     InPlace,
+    /// Longer names go in a new read-only section.
     AppendedSection,
+    /// Longer names go in zero-filled padding of a read-only section.
     SectionPadding,
+    /// LIEF rebuilds the import or export data. This is the last resort.
     LiefRebuild,
 }
 
@@ -281,44 +380,70 @@ pub enum PeEditBackend {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Edits {
+    /// Dependency names to change.
     pub imports: Vec<ImportRename>,
+    /// New SONAME, install ID or PE export name.
     pub self_identity: Option<String>,
+    /// New ELF `DT_RUNPATH` or Mach-O `LC_RPATH` entries.
     pub lookup_paths: Option<Vec<String>>,
+    /// ELF version records to rename with their imports.
     pub version_dependencies: Vec<VersionDependencyChange>,
+    /// Architecture to keep when thinning a fat Mach-O input.
     pub select_slice: Option<Architecture>,
+    /// Drop the PE certificate. Requires consent in the config.
     pub remove_pe_signature: bool,
+    /// PE editing method, when names need rewriting.
     pub pe_backend: Option<PeEditBackend>,
     /// Why longer PE names required a fallback from the in-place editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pe_fallback_reason: Option<String>,
 }
 
+/// One file of the bundle and every action to take on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlannedFile {
+    /// Absolute host path of the input file.
     pub source: PathBuf,
+    /// SHA-256 of the input as 64 lowercase hex characters.
     pub sha256: String,
     /// Portable slash-separated path relative to the output root.
     pub destination: String,
+    /// Native binary or data.
     pub kind: FileKind,
+    /// Role in the bundle. `Data` if and only if the kind is data.
     pub role: FileRole,
+    /// Resolution of every dependency entry. Empty for data.
     pub imports: Vec<ResolvedImport>,
+    /// Binary changes to make. Default for data.
     pub edits: Edits,
+    /// Ad-hoc sign the file after editing (Mach-O only).
     pub sign: bool,
+    /// Signing replaces a non-ad-hoc signature or entitlements. Requires consent in the config.
     #[serde(default)]
     pub replaces_macho_signature: bool,
 }
 
+/// A reviewed, serializable description of a bundle, made by [`plan`](crate::plan()).
+///
+/// A plan holds absolute host paths. Use it on the filesystem where it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    /// Plan format version.
     pub schema_version: SchemaVersion,
+    /// Version of the built-in policy data. A different version is rejected, so re-run planning.
     #[serde(default)]
     pub policy_version: u32,
+    /// Target platform. Must equal `config.target`.
     pub target: Target,
+    /// Absolute host directory to create. Must equal `config.output`.
     pub output_root: PathBuf,
+    /// Effective configuration, with data directory extras expanded into files.
     pub config: Config,
+    /// Bundle members.
     pub files: Vec<PlannedFile>,
+    /// Problems found while planning that do not stop it.
     pub warnings: Vec<Diagnostic>,
 }
 
@@ -326,6 +451,13 @@ pub struct Plan {
 const POLICY_DATA_VERSION: u32 = 3;
 
 impl Plan {
+    /// Builds a plan for the current policy version, validates it and sorts it.
+    ///
+    /// The target and output root are taken from `config`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when [`Plan::validate`] rejects the result.
     pub fn new(config: Config, files: Vec<PlannedFile>, warnings: Vec<Diagnostic>) -> Result<Self> {
         let mut plan = Self {
             schema_version: SchemaVersion,
@@ -342,6 +474,13 @@ impl Plan {
     }
 
     /// Validate and canonicalize ordering before saving the versioned plan.
+    ///
+    /// Returns pretty-printed JSON. The order of entries is deterministic.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the plan is invalid or cannot be serialized, for example because
+    /// a path is not UTF-8.
     pub fn to_json(&self) -> Result<String> {
         self.validate()?;
         let mut plan = self.clone();
@@ -350,6 +489,13 @@ impl Plan {
     }
 
     /// Parse strict schema v1 and reject malformed structural decisions.
+    ///
+    /// The parsed plan is validated and sorted. No files are inspected.
+    ///
+    /// # Errors
+    ///
+    /// Fails on bad JSON, unknown fields, another schema or policy version, or a
+    /// plan that [`Plan::validate`] rejects.
     pub fn from_json(json: &str) -> Result<Self> {
         let mut plan: Self =
             serde_json::from_str(json).map_err(|e| Error::new(format!("parse plan: {e}")))?;
@@ -358,6 +504,13 @@ impl Plan {
         Ok(plan)
     }
 
+    /// Checks the plan for internal consistency without touching files.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a stale policy version, an invalid config, unsafe or colliding
+    /// destinations, malformed hashes, inconsistent entries, a bundled import with
+    /// no provider, or a signature change without consent.
     pub fn validate(&self) -> Result<()> {
         if self.policy_version != POLICY_DATA_VERSION {
             return Err(Error::new(format!(
@@ -491,34 +644,57 @@ impl Plan {
     }
 }
 
+/// Whether a diagnostic is fatal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
+    /// Reported, but does not make a check fail.
     Warning,
+    /// Makes the operation or check fail.
     Error,
 }
 
+/// A warning or error with the context needed to act on it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostic {
+    /// Warning or error.
     pub severity: Severity,
+    /// Human-readable description.
     pub message: String,
+    /// Target being processed, if known.
     pub target: Option<Target>,
+    /// File concerned, if any. Errors from staged files in `apply` use bundle-relative paths.
     pub binary: Option<PathBuf>,
+    /// Dependency name concerned, if any.
     pub dependency: Option<String>,
+    /// Paths searched for a missing dependency.
     pub attempted_paths: Vec<PathBuf>,
 }
 
+/// Result of [`check`](crate::check()). It serializes as `{ success, findings }`.
+///
+/// ```
+/// use libferry::{CheckReport, Error, model::Severity};
+///
+/// let mut warning = Error::new("optional library missing").0;
+/// warning.severity = Severity::Warning;
+/// assert!(CheckReport::new(vec![warning]).success());
+/// assert!(!CheckReport::new(vec![Error::new("broken").0]).success());
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
+    /// Warnings and errors found in the bundle.
     pub findings: Vec<Diagnostic>,
 }
 
 impl CheckReport {
+    /// Wraps a list of findings.
     pub fn new(findings: Vec<Diagnostic>) -> Self {
         Self { findings }
     }
 
+    /// True when no finding has [`Severity::Error`]. Warnings are allowed.
     pub fn success(&self) -> bool {
         self.findings.iter().all(|f| f.severity != Severity::Error)
     }
@@ -544,6 +720,7 @@ impl Serialize for CheckReport {
 pub struct Error(pub Diagnostic);
 
 impl Error {
+    /// Creates an error with only a message.
     pub fn new(message: impl Into<String>) -> Self {
         Self(Diagnostic {
             severity: Severity::Error,
@@ -577,6 +754,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Result with the library's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) fn require_absolute(path: &Path, description: &str) -> Result<()> {
@@ -590,6 +768,23 @@ pub(crate) fn require_absolute(path: &Path, description: &str) -> Result<()> {
 }
 
 /// Require a portable relative output path. Only layout directories may be ".".
+///
+/// The path uses `/` separators. Empty, `.` and `..` components are rejected, as
+/// are control characters, `\ : < > | ? * "`, a trailing dot or space, and
+/// Windows device names. With `allow_root`, the whole path may be `.`.
+///
+/// # Errors
+///
+/// Fails when the path breaks any of these rules.
+///
+/// ```
+/// use libferry::model::validate_relative_path;
+///
+/// assert!(validate_relative_path("usr/lib", false).is_ok());
+/// assert!(validate_relative_path(".", true).is_ok());
+/// assert!(validate_relative_path("../lib", false).is_err());
+/// assert!(validate_relative_path("/usr/lib", false).is_err());
+/// ```
 pub fn validate_relative_path(path: &str, allow_root: bool) -> Result<()> {
     if allow_root && path == "." {
         return Ok(());

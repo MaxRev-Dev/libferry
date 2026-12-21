@@ -233,7 +233,38 @@ pub(crate) fn protect_sources(
     Ok(())
 }
 
-/// Produce a deterministic saved plan without writing to the input or output.
+/// Inspects the seeds and plugin extras, resolves their dependencies
+/// recursively from the configured paths, and records every file, rename and
+/// signing decision. Inputs are never executed, and nothing is written.
+///
+/// Guarantees:
+///
+/// - The host loader's search paths and environment are not used.
+/// - The same inputs and configuration give the same plan.
+/// - A required dependency that cannot be resolved is an error.
+/// - Missing Mach-O weak dependencies are recorded in [`Plan::warnings`].
+///
+/// The output directory must not exist, but its parent must.
+///
+/// # Errors
+///
+/// Fails when:
+///
+/// - the configuration is invalid, or has no seed or plugin;
+/// - the output exists, or overlaps an input root or a source directory;
+/// - an input is missing, cannot be parsed or does not match the target;
+/// - a dependency is unresolved or resolves to conflicting files;
+/// - two files get the same destination;
+/// - a system library would be bundled, or the glibc floor is exceeded;
+/// - a needed edit is unsupported or lacks signature-loss consent;
+/// - a data extra is a native binary.
+///
+/// ```no_run
+/// # let config: libferry::Config = unimplemented!();
+/// let plan = libferry::plan(&config)?;
+/// plan.save(std::path::Path::new("plan.json"))?;
+/// # Ok::<(), libferry::Error>(())
+/// ```
 pub fn plan(config: &Config) -> Result<Plan> {
     config.validate()?;
     if config.seeds.is_empty()
@@ -696,6 +727,14 @@ fn plan_data(config: &Config, files: &mut Vec<PlannedFile>) -> Result<()> {
 
 impl Plan {
     /// Save the reviewed plan to a new file outside the sources and output.
+    ///
+    /// The file must not exist and its parent must. It must be outside the output,
+    /// the input roots and the source directories.
+    ///
+    /// # Errors
+    ///
+    /// Fails when these rules are broken, or the plan cannot be serialized or
+    /// written.
     pub fn save(&self, path: &Path) -> Result<()> {
         let json = self.to_json()?;
         let path = absent_path(path)?;

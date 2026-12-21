@@ -103,7 +103,36 @@ pub(crate) fn candidates(
     }
 }
 
-/// Verify an existing native bundle independently of the saved plan.
+/// Verifies the bundle in `config.output`.
+///
+/// `Ok` does **not** mean the bundle is good. Problems are returned as findings,
+/// so callers must test [`CheckReport::success`].
+///
+/// It reads only the bundle, not the seeds, search roots or a saved plan, so it
+/// works after the bundle is moved. Use the same target, policy, layout, seed
+/// destinations and extras as for planning. It changes nothing and runs no input.
+///
+/// Findings cover unsupported or unlisted files, symlinks, files outside the
+/// layout, missing extras and dependencies, names and lookup paths that are not
+/// relocatable, system libraries in the bundle, glibc limits, and Mach-O files
+/// that are fat or lack a valid signature. A missing weak dependency is only a
+/// warning.
+///
+/// # Errors
+///
+/// Fails when the check cannot run: the configuration is invalid, the output is
+/// missing or is not a real directory, or a directory cannot be read.
+///
+/// ```no_run
+/// # let config: libferry::Config = unimplemented!();
+/// let report = libferry::check(&config)?;
+/// if !report.success() {
+///     for finding in &report.findings {
+///         eprintln!("{}", finding.message);
+///     }
+/// }
+/// # Ok::<(), libferry::Error>(())
+/// ```
 pub fn check(config: &Config) -> Result<CheckReport> {
     config.validate()?;
     let directory = &config.output;

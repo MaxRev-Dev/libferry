@@ -34,7 +34,33 @@ fn output_relative(mut error: Error, staging: &Path) -> Error {
     error
 }
 
-/// Apply recorded decisions only, stage and verify before publishing the bundle.
+/// Carries out a [`Plan`] and creates its output directory.
+///
+/// Files are copied to a temporary sibling of the output, edited, signed where
+/// recorded and verified with [`check`](crate::check()). Only then is the
+/// directory renamed to the output path.
+///
+/// Guarantees:
+///
+/// - Dependencies are not resolved again. Only recorded decisions are used.
+/// - A source whose path or SHA-256 changed is refused.
+/// - An existing output is refused. On Linux and macOS hosts the final rename
+///   also refuses to replace one. Other hosts check just before renaming.
+/// - On failure no output is published. Sources are never modified.
+///
+/// # Errors
+///
+/// Fails when the plan is invalid or empty, the output exists or overlaps
+/// inputs, a source is stale, the plan does not match its sources, or copying,
+/// editing, signing, verification or publishing fails.
+///
+/// ```no_run
+/// use libferry::Plan;
+///
+/// let json = std::fs::read_to_string("plan.json")?;
+/// libferry::apply(&Plan::from_json(&json)?)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn apply(plan: &Plan) -> Result<()> {
     plan.validate()?;
     if plan.files.is_empty() {

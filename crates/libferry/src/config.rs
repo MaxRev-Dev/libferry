@@ -21,26 +21,37 @@ pub use preset::{Preset, PresetTarget};
 
 use policy::{linux_policy, policy_rules, target_glob};
 
+/// An entry binary whose dependencies are bundled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Seed {
+    /// Host path of the binary. Absolute once merged.
     pub path: PathBuf,
+    /// Role override. `None` uses the binary header. The only override allowed is a library as a plugin.
     pub role: Option<FileRole>,
+    /// Bundle-relative file path. `None` puts the file name in the layout directory for its role.
     pub destination: Option<String>,
 }
 
+/// Kind of an explicitly listed extra file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtraKind {
+    /// Copied unchanged. Must not be a native binary.
     Data,
+    /// A native library. Its dependencies are bundled too.
     Plugin,
 }
 
+/// A file or data directory that dependency discovery would not find.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Extra {
+    /// Host path. Absolute once merged. A data source may be a non-empty directory without symlinks.
     pub source: PathBuf,
+    /// Data or plugin.
     pub kind: ExtraKind,
+    /// Bundle-relative path of the file, or of the directory for a data directory.
     pub destination: String,
 }
 
@@ -117,35 +128,53 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
     Ok(result)
 }
 
+/// Maps absolute paths stored in binaries to host directories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
+    /// Absolute path on the target, such as `/opt/sdk` or `C:\\sdk`. Matches whole components.
     pub target_prefix: String,
+    /// Absolute host directory that stands for the prefix.
     pub host_root: PathBuf,
 }
 
+/// How internal libraries are renamed to avoid name collisions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RenameMode {
+    /// Keep names. This is the default.
     #[default]
     None,
+    /// Add [`Rename::suffix`] before the extension and ABI version.
     Suffix,
+    /// Add `-` and the first 16 hex characters of the source file's SHA-256.
     Hash,
 }
 
+/// Renaming rules for internal libraries.
+///
+/// Seeds, plugins and executables are not renamed. On PE, Visual C++ runtime and
+/// signed libraries are not renamed either.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rename {
+    /// Renaming method.
     pub mode: RenameMode,
+    /// Required in suffix mode and not allowed otherwise. Starts with `-`, for example `-vendor`.
     pub suffix: Option<String>,
+    /// Basename globs (`*`, `?`) that are never renamed. Case-insensitive for Windows.
     pub keep: Vec<String>,
 }
 
+/// Partial [`Rename`]. A `None` field keeps the earlier value.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenamePatch {
+    /// Replaces the mode. A mode other than suffix also clears an inherited suffix.
     pub mode: Option<RenameMode>,
+    /// Replaces the suffix.
     pub suffix: Option<String>,
+    /// Replaces the whole keep list.
     pub keep: Option<Vec<String>>,
 }
 
@@ -172,32 +201,50 @@ impl Rename {
     }
 }
 
+/// How bundled Mach-O libraries refer to each other.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MachoIdentityStyle {
+    /// `@loader_path/...` names. This is the default.
     #[default]
     LoaderRelative,
+    /// `@rpath/name` with `@loader_path` entries in `LC_RPATH`.
     Rpath,
 }
 
+/// Bundle directories per file role.
+///
+/// Paths are relative to the output root and use `/`. `.` means the root. For
+/// `win-x64` the library, executable and plugin directories must be the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    /// Directory for libraries.
     pub library_dir: String,
+    /// Directory for executables.
     pub executable_dir: String,
+    /// Directory for plugins.
     pub plugin_dir: String,
+    /// Data directory of the layout. Extras give their own full destination.
     pub data_dir: String,
+    /// Mach-O reference style. Defaults to loader-relative.
     #[serde(default)]
     pub macho_identity_style: MachoIdentityStyle,
 }
 
+/// Partial [`Layout`]. A `None` field keeps the earlier value.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutPatch {
+    /// Replaces [`Layout::library_dir`].
     pub library_dir: Option<String>,
+    /// Replaces [`Layout::executable_dir`].
     pub executable_dir: Option<String>,
+    /// Replaces [`Layout::plugin_dir`].
     pub plugin_dir: Option<String>,
+    /// Replaces [`Layout::data_dir`].
     pub data_dir: Option<String>,
+    /// Replaces [`Layout::macho_identity_style`].
     pub macho_identity_style: Option<MachoIdentityStyle>,
 }
 
@@ -226,24 +273,58 @@ impl Layout {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigPatch {
+    /// Must be 1.
     pub schema_version: SchemaVersion,
+    /// Target platform. Required after merging.
     pub target: Option<Target>,
+    /// Directory to create, or to check. Required after merging.
     pub output: Option<PathBuf>,
+    /// Entry binaries.
     pub seeds: Option<Vec<Seed>>,
+    /// Directories of target libraries, searched in order.
     pub search_roots: Option<Vec<PathBuf>>,
+    /// Directories of Visual C++ redistributables. Used for PE.
     pub redist_roots: Option<Vec<PathBuf>>,
+    /// Mappings for absolute target paths.
     pub path_mappings: Option<Vec<PathMapping>>,
+    /// Executable used to expand `@executable_path`. It takes precedence over executables among the seeds.
     pub executable_context: Option<PathBuf>,
+    /// System-library policy changes.
     pub policy: Option<PolicyPatch>,
+    /// Renaming changes.
     pub rename: Option<RenamePatch>,
+    /// Layout changes.
     pub layout: Option<LayoutPatch>,
+    /// Consent to remove PE signatures when editing. Defaults to false.
     pub allow_pe_signature_loss: Option<bool>,
+    /// Consent to replace non-ad-hoc Mach-O signatures or entitlements. Defaults to false.
     pub allow_macho_signature_loss: Option<bool>,
+    /// Extra plugins and data.
     pub extras: Option<Vec<Extra>>,
 }
 
 impl ConfigPatch {
     /// Parse a config file with paths relative to its absolute parent directory.
+    ///
+    /// Relative host paths are joined to `base`. Destinations are not changed.
+    ///
+    /// # Errors
+    ///
+    /// Fails on bad TOML, unknown fields, a missing or unsupported `schema_version`,
+    /// a relative `base` or an empty host path.
+    ///
+    /// ```
+    /// use libferry::config::ConfigPatch;
+    ///
+    /// let base = std::env::temp_dir();
+    /// let patch = ConfigPatch::from_toml(
+    ///     "schema_version = 1\ntarget = 'linux-x64'\noutput = 'bundle'",
+    ///     &base,
+    /// )?;
+    /// assert_eq!(patch.output, Some(base.join("bundle")));
+    /// assert!(ConfigPatch::from_toml("target = 'linux-x64'", &base).is_err());
+    /// # Ok::<(), libferry::Error>(())
+    /// ```
     pub fn from_toml(text: &str, base: &Path) -> Result<Self> {
         let mut patch: Self =
             toml::from_str(text).map_err(|e| Error::new(format!("parse config: {e}")))?;
@@ -294,25 +375,47 @@ impl ConfigPatch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Target platform.
     pub target: Target,
+    /// Absolute host directory. `plan` requires it to be absent and `check` reads it.
     pub output: PathBuf,
+    /// Entry binaries, as absolute host paths.
     pub seeds: Vec<Seed>,
+    /// Absolute host directories of target libraries, searched in order.
     pub search_roots: Vec<PathBuf>,
+    /// Absolute host directories of Visual C++ redistributables. Used for PE.
     pub redist_roots: Vec<PathBuf>,
+    /// Mappings for absolute target paths.
     pub path_mappings: Vec<PathMapping>,
+    /// Absolute host path of the executable that `@executable_path` refers to.
     pub executable_context: Option<PathBuf>,
+    /// Effective system-library policy.
     pub policy: Policy,
+    /// Renaming rules.
     pub rename: Rename,
+    /// Bundle directories.
     pub layout: Layout,
+    /// Consent to remove PE signatures when editing.
     pub allow_pe_signature_loss: bool,
+    /// Consent to replace non-ad-hoc Mach-O signatures or entitlements.
     #[serde(default)]
     pub allow_macho_signature_loss: bool,
+    /// Extra plugins and data.
     pub extras: Vec<Extra>,
 }
 
 impl Config {
     /// Merge preset, file fields (parsed with `ConfigPatch::from_toml`) and
     /// CLI fields, resolving CLI host paths relative to the explicit cwd.
+    ///
+    /// Later sources win: preset, then `file`, then `cli`. Lists replace earlier
+    /// lists. Policy, rename and layout merge field by field. Policy rules are then
+    /// built from the selected IDs.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the target or output is missing, the preset lacks the target,
+    /// `cwd` is relative, a policy ID is unsupported or [`Config::validate`] fails.
     pub fn merge(
         preset: &Preset,
         file: Option<ConfigPatch>,
@@ -376,6 +479,12 @@ impl Config {
     }
 
     /// Validate structural configuration without inspecting or modifying files.
+    ///
+    /// # Errors
+    ///
+    /// Fails on relative host paths, unsafe destinations or layout directories, bad
+    /// rename settings or globs, policy rules that differ from the built-in ones for
+    /// the selected IDs, a bad glibc floor or bad path mappings.
     pub fn validate(&self) -> Result<()> {
         require_absolute(&self.output, "output")?;
         for root in self.search_roots.iter().chain(&self.redist_roots) {
@@ -490,6 +599,32 @@ impl Config {
 
     /// Map a target absolute path using the most specific component-boundary
     /// match. No match means no mapping; never fall back to a host path.
+    ///
+    /// Returns a host path, which need not exist. Matching ignores case for Windows.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a mapping prefix is invalid, or a matching path has unsafe
+    /// components.
+    ///
+    /// ```
+    /// use libferry::{Config, Target, config::{ConfigPatch, PathMapping, Preset}};
+    ///
+    /// let host = std::env::temp_dir();
+    /// let cli = ConfigPatch {
+    ///     target: Some(Target::LinuxX64),
+    ///     output: Some("bundle".into()),
+    ///     path_mappings: Some(vec![PathMapping {
+    ///         target_prefix: "/opt/sdk".into(),
+    ///         host_root: host.clone(),
+    ///     }]),
+    ///     ..Default::default()
+    /// };
+    /// let config = Config::merge(&Preset::flat()?, None, cli, &host)?;
+    /// assert_eq!(config.map_target_path("/opt/sdk/lib")?, Some(host.join("lib")));
+    /// assert_eq!(config.map_target_path("/opt/sdk-other/lib")?, None);
+    /// # Ok::<(), libferry::Error>(())
+    /// ```
     pub fn map_target_path(&self, path: &str) -> Result<Option<PathBuf>> {
         let windows = self.target == Target::WinX64;
         // Compare target components before validating the path: build-only
