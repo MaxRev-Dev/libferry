@@ -21,7 +21,12 @@
 
 - glibc only, with a default minimum of 2.35. Host libraries are not consulted.
 - Build-time paths are resolved through `path_mappings`. `$ORIGIN` is understood;
-  values for `$LIB` and `$PLATFORM` are not guessed.
+  values for `$LIB` and `$PLATFORM` are not guessed. As in glibc, `$ORIGIN` is the
+  real folder of a program, but the folder of the symlink for a library that was
+  found through one.
+- Long new names or search paths can make `apply` refuse an edit with
+  `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
+  on systems with large memory pages. Use a shorter suffix.
 - Requiring newer GLIBCXX or CXXABI versions than the policy expects produces a
   warning. Compatibility of GCC and other runtimes is your responsibility. See
   [policies](policies.md).
@@ -46,6 +51,8 @@
 - A file with several architectures (a "fat" file) is reduced to the target's.
 - `@executable_path` from a library seed needs `executable_context`. Absolute
   build paths need `path_mappings`.
+- `@loader_path` and `@executable_path` mean the folder of the real file, after
+  following symlinks, as in macOS itself.
 - References use `@loader_path` by default, or `@rpath` with
   `macho_identity_style = "rpath"`.
 - Missing weak (optional) imports produce warnings.

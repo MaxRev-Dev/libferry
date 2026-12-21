@@ -17,5 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   config and custom preset files.
 - Extra data files, data folders and native plugins.
 - Versioned system library policies.
+- Verification of every edited file, including the targets of re-exported Mach-O
+  symbols.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
