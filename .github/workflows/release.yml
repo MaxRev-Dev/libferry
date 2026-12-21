@@ -1,14 +1,35 @@
 name: Release artifacts
 
-# Run manually for the reviewed commit after all native CI jobs pass.
+# Push a version tag on a reviewed commit after all native CI jobs pass. The
+# release stays a draft until a maintainer publishes it. A manual run only builds
+# the archives.
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    if: github.ref_type == 'tag'
+    name: Tag matches crate version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Compare versions
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $version"
+            exit 1
+          fi
+
   cli:
+    needs: version
+    # Manual runs skip the tag check.
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -83,3 +104,29 @@ jobs:
             dist/libferry-${{ matrix.rid }}.tar.gz
             dist/libferry-${{ matrix.rid }}.tar.gz.sha256
           if-no-files-found: error
+
+  draft:
+    name: Draft GitHub release
+    needs: cli
+    if: ${{ !cancelled() && needs.cli.result == 'success' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify the five archives
+        working-directory: dist
+        run: |
+          archives=(libferry-*.tar.gz)
+          test "${#archives[@]}" -eq 5
+          sha256sum --check libferry-*.tar.gz.sha256
+      - name: Create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/libferry-*
+          --draft --verify-tag --generate-notes --title "libferry $GITHUB_REF_NAME"
