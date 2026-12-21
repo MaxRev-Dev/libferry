@@ -47,7 +47,7 @@ impl Workspace {
         .unwrap();
         config.rename.mode = mode;
         if mode == RenameMode::Suffix {
-            config.rename.suffix = Some("-maxrev".into());
+            config.rename.suffix = Some("-vendor".into());
         }
         Self {
             _temp: temp,
@@ -169,7 +169,7 @@ impl Workspace {
 #[test]
 fn suffix_preserves_abi_versions_and_rewrites_every_reference() {
     Workspace::new(Target::LinuxArm64, RenameMode::Suffix)
-        .verify("libb-maxrev.so.1", "libc-fixture-maxrev.so.1");
+        .verify("libb-vendor.so.1", "libc-fixture-vendor.so.1");
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn hash_uses_first_sixteen_lowercase_hex_digits_of_original_bytes() {
 fn keep_patterns_exempt_internal_libraries_from_rename() {
     let mut ws = Workspace::new(Target::LinuxArm64, RenameMode::Suffix);
     ws.config.rename.keep = vec!["lib?-fixture.so.*".into()];
-    ws.verify("libb-maxrev.so.1", "libc-fixture.so.1");
+    ws.verify("libb-vendor.so.1", "libc-fixture.so.1");
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn rename_collision_with_kept_seed_is_rejected_before_writing() {
     for mode in [RenameMode::Suffix, RenameMode::Hash] {
         let mut ws = Workspace::new(Target::LinuxArm64, mode);
         let collision = if mode == RenameMode::Suffix {
-            "libb-maxrev.so.1".into()
+            "libb-vendor.so.1".into()
         } else {
             format!("libb-{}.so.1", &ws.digest("libb.so.1")[..16])
         };
@@ -265,14 +265,14 @@ fn rename_converges_alias_references_to_one_versioned_library() {
         after
             .imports
             .iter()
-            .filter(|imp| imp.name == "libb-maxrev.so.1")
+            .filter(|imp| imp.name == "libb-vendor.so.1")
             .count(),
         2
     );
     let bin = elf::Binary::parse(&a_path).unwrap();
     assert_eq!(
         bin.symbols_version_requirement()
-            .filter(|r| r.name() == "libb-maxrev.so.1")
+            .filter(|r| r.name() == "libb-vendor.so.1")
             .count(),
         1
     );
@@ -350,14 +350,14 @@ fn trusted_renamed_fixture_loads_after_relocation_on_matching_linux() {
 fn renamed_elf_version_definition_base_matches_new_soname() {
     let ws = Workspace::new(Target::LinuxArm64, RenameMode::Suffix);
     apply(&plan(&ws.config).unwrap()).unwrap();
-    let bin = elf::Binary::parse(ws.config.output.join("libc-fixture-maxrev.so.1")).unwrap();
+    let bin = elf::Binary::parse(ws.config.output.join("libc-fixture-vendor.so.1")).unwrap();
     let base = bin
         .symbols_version_definition()
         .find(|r| r.flags() & 1 != 0)
         .unwrap();
-    assert_eq!(base.hash(), 0x00b63521);
+    assert_eq!(base.hash(), 0x0a392031);
     assert_eq!(
         base.auxiliary_symbols().next().unwrap().name(),
-        "libc-fixture-maxrev.so.1"
+        "libc-fixture-vendor.so.1"
     );
 }

@@ -176,7 +176,7 @@ fn cli_rename_flags_override_config_and_apply_saved_decisions() {
         if mode == "suffix" {
             assert_eq!(invoke(&args).status.code(), Some(2), "suffix is required");
             let mut args = args.to_vec();
-            args.extend(["--suffix=-maxrev"]);
+            args.extend(["--suffix=-vendor"]);
             success(&args);
         } else {
             success(&args);
@@ -189,7 +189,7 @@ fn cli_rename_flags_override_config_and_apply_saved_decisions() {
             .find(|f| f.source.ends_with("libb.so.1"))
             .unwrap();
         let expected = match mode {
-            "suffix" => "libb-maxrev.so.1".into(),
+            "suffix" => "libb-vendor.so.1".into(),
             "hash" => format!("libb-{}.so.1", &b.sha256[..16]),
             _ => "libb.so.1".into(),
         };

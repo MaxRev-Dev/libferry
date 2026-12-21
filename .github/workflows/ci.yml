@@ -106,7 +106,7 @@ jobs:
         shell: pwsh
         run: |
           $cli = Join-Path $PWD 'target/debug/libferry.exe'
-          $probe = Join-Path $PWD 'scripts/check-gdal-windows.py'
+          $probe = Join-Path $PWD 'scripts/test-load-gdal-windows.py'
           $original = Join-Path $env:GDAL_NATIVE 'gdal.dll'
           $failed = $false
 
@@ -137,4 +137,4 @@ jobs:
           if ($failed) { exit 1 }
       - name: Load real bundled GDAL on Unix
         if: matrix.rid != 'win-x64'
-        run: python3 scripts/check-gdal-unix.py
+        run: python3 scripts/test-load-gdal-unix.py

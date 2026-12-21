@@ -86,7 +86,7 @@ This works on any supported system. `SDK` is a folder of Windows DLLs you trust,
 and `VC_REDIST` a folder of x64 Visual C++ redistributable DLLs.
 
 ```sh
-libferry plan --target win-x64 --seed "$SDK/gdal.dll" \
+libferry plan --target win-x64 --seed "$SDK/foo.dll" \
   --search-root "$SDK" --redist-root "$VC_REDIST" \
   --rename suffix --suffix=-vendor --output "$WORK/win" \
   --plan-file "$WORK/win.json"

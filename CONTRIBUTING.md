@@ -58,9 +58,11 @@ them, run `crates/libferry/tests/fixtures/build.sh` on macOS with Zig 0.15.2,
 bundles, bad edits, changed sources, unsafe destinations, identity mismatches and
 preset layouts.
 
-### GDAL cache tests
+### Real-world tests
 
-Extra tests use real GDAL packages from the local NuGet cache:
+libferry is not tied to any project. GDAL is the large real-world test case, with
+about 70 libraries per platform. Extra tests use its packages from the local NuGet
+cache:
 `~/.nuget/packages/maxrev.gdal.*runtime*/VERSION/runtimes/RID/native`. The default
 version is `3.13.3.580`; set `GDAL_VERSION` to change it. Missing packages are
 skipped, and `--nocapture` shows which.
@@ -79,7 +81,7 @@ skipped, and `--nocapture` shows which.
 With the Python package `lief` installed:
 
 ```sh
-python scripts/compare-gdal.py OUTPUT_NATIVE_DIR PACKAGE_NATIVE_DIR
+python scripts/compare-bundles.py OUTPUT_NATIVE_DIR PACKAGE_NATIVE_DIR
 ```
 
 It compares file lists, library names and dependencies, and expects renames with
