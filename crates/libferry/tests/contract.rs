@@ -253,10 +253,11 @@ plugin_dir = "cli-plugins"
 
 #[test]
 fn maps_target_absolute_paths_without_host_fallback() {
-    let config = config_from(
-        r#"
+    for rid in ["win-x64", "win-arm64"] {
+        let config = config_from(&format!(
+            r#"
 schema_version = 1
-target = "win-x64"
+target = "{rid}"
 output = "bundle"
 [[path_mappings]]
 target_prefix = 'C:\SDK'
@@ -264,16 +265,17 @@ host_root = "sdk"
 [[path_mappings]]
 target_prefix = 'C:\SDK\lib'
 host_root = "library"
-"#,
-    )
-    .unwrap();
-    assert_eq!(
-        config.map_target_path(r"c:\sdk/LIB\A.dll").unwrap(),
-        Some(base().join("library").join("A.dll"))
-    );
-    assert_eq!(config.map_target_path(r"C:\SDK-other\A.dll").unwrap(), None);
-    assert!(config.map_target_path(r"C:\SDK\..\outside.dll").is_err());
-    assert_eq!(config.map_target_path(r"C:\other\..\A.dll").unwrap(), None);
+"#
+        ))
+        .unwrap();
+        assert_eq!(
+            config.map_target_path(r"c:\sdk/LIB\A.dll").unwrap(),
+            Some(base().join("library").join("A.dll"))
+        );
+        assert_eq!(config.map_target_path(r"C:\SDK-other\A.dll").unwrap(), None);
+        assert!(config.map_target_path(r"C:\SDK\..\outside.dll").is_err());
+        assert_eq!(config.map_target_path(r"C:\other\..\A.dll").unwrap(), None);
+    }
 }
 
 #[test]
@@ -300,21 +302,23 @@ fn unmapped_build_paths_are_ignored_but_mapped_paths_remain_strict() {
 
 #[test]
 fn windows_target_mapping_is_case_insensitive_for_non_ascii_names() {
-    let config = config_from(
-        r#"
+    for rid in ["win-x64", "win-arm64"] {
+        let config = config_from(&format!(
+            r#"
 schema_version = 1
-target = "win-x64"
+target = "{rid}"
 output = "bundle"
 [[path_mappings]]
 target_prefix = 'C:\SDK\Über'
 host_root = "sdk"
-"#,
-    )
-    .unwrap();
-    assert_eq!(
-        config.map_target_path(r"c:\sdk\über\A.dll").unwrap(),
-        Some(base().join("sdk").join("A.dll"))
-    );
+"#
+        ))
+        .unwrap();
+        assert_eq!(
+            config.map_target_path(r"c:\sdk\über\A.dll").unwrap(),
+            Some(base().join("sdk").join("A.dll"))
+        );
+    }
 }
 
 #[test]
@@ -332,9 +336,12 @@ fn rejects_unsafe_destinations_and_non_flat_pe_layout() {
         );
         assert!(config_from(&text).is_err(), "{invalid:?}");
     }
-    assert!(config_from(
-        "schema_version = 1\ntarget = 'win-x64'\noutput = 'bundle'\n[layout]\nlibrary_dir = 'lib'"
-    ).is_err());
+    for rid in ["win-x64", "win-arm64"] {
+        let text = format!(
+            "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'\n[layout]\nlibrary_dir = 'lib'"
+        );
+        assert!(config_from(&text).is_err(), "{rid}");
+    }
 }
 
 #[test]
@@ -350,6 +357,13 @@ fn rejects_invalid_rename_suffix_and_conflicting_policy_overrides() {
         let text =
             format!("schema_version = 1\ntarget = 'linux-x64'\noutput = 'bundle'\n{section}");
         assert!(config_from(&text).is_err(), "{section}");
+    }
+    // Windows names ignore case, so these name the same file.
+    for (rid, conflict) in [("linux-x64", false), ("win-x64", true), ("win-arm64", true)] {
+        let text = format!(
+            "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'\n[policy]\ninclude = ['Foo.dll']\nexclude = ['foo.DLL']"
+        );
+        assert_eq!(config_from(&text).is_err(), conflict, "{rid}");
     }
 }
 
