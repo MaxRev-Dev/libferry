@@ -19,10 +19,7 @@ an old, unrenamed copy of a library left beside the renamed one.
 
 This page describes how libferry would take over the copy, rename and verify
 steps of [gdal.netcore](https://github.com/MaxRev-Dev/gdal.netcore). It is based
-on gdal.netcore main `04e435b` and release `v3.13.4.700`. The older
-[pipeline research](../../specs/001-libferry-v1/background/research/gdal-netcore-current-pipeline.md)
-predates two changes: HDF4 is now built from source (#305), and the
-GisInternals SDK is gone (#307).
+on gdal.netcore main `04e435b` and release `v3.13.4.700`.
 
 ## What has to match
 

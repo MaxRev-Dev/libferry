@@ -10,3 +10,7 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+# Local agent tooling
+/.agents/
+/.claude/
+/.specify/
