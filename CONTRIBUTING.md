@@ -43,8 +43,8 @@ docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work \
 ### Fixtures
 
 The small test binaries are committed, so tests need no extra tools. To rebuild
-them, run `crates/libferry/tests/fixtures/build.sh` with Zig 0.15.2 and `lipo`
-(macOS). Tests cover preparing bundles for every format, loading moved native
+them, run `crates/libferry/tests/fixtures/build.sh` on macOS with Zig 0.15.2,
+`lipo` and Apple clang. Tests cover preparing bundles for every format, loading moved native
 bundles, bad edits, changed sources, unsafe destinations, identity mismatches and
 preset layouts.
 
@@ -79,6 +79,12 @@ not replace `libferry check`.
 
 ## Release archives
 
-The manually started `release.yml` workflow builds `libferry-RID.tar.gz` for each
-system, with a SHA-256 file and license notices. It copies `docs/policies.md`
-into the archive, so keep that path. No release has been published.
+1. Set the version in `Cargo.toml`, update `Cargo.lock` and `CHANGELOG.md`, and
+   merge. Wait for CI on `main`.
+2. Push a tag with the same version, for example `v0.1.0`.
+3. `release.yml` builds `libferry-RID.tar.gz` for each system, with a SHA-256 file
+   and license notices, and attaches them to a draft GitHub release.
+4. Review the draft, then publish it.
+
+Starting `release.yml` by hand only builds the archives. It copies
+`docs/policies.md` into them, so keep that path. No release has been published.

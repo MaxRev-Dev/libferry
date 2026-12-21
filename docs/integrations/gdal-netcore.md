@@ -156,11 +156,8 @@ Results for the `3.13.3.580` packages in a local NuGet cache (not the `.700`
 release described above):
 
 - **Linux (x64 and arm64):** the check passes.
-- **macOS (arm64):** the check fails. Libraries carry the search path
-  `@loader_path/` with a trailing slash, which `check` rejects as unsafe. The
-  package's `libgdal.39.dylib` also has the install ID
-  `@loader_path/libgdal.39.3.13.3.dylib`, which does not match its file name.
-  A libferry-built bundle does not depend on how the published files look, but
-  `check` cannot yet be used to accept this package.
+- **macOS (arm64):** the check fails. The package's `libgdal.39.dylib` has the
+  install ID `@loader_path/libgdal.39.3.13.3.dylib`, which does not match its file
+  name.
 - **Windows:** the check fails only because `vcomp140.dll` is missing from that
   package.

@@ -4,8 +4,6 @@ This is a direction, not a promise.
 
 ## Now
 
-- Refactoring the code.
-- Reorganising the documentation.
 - A side-by-side trial with gdal.netcore
   ([draft mapping](integrations/gdal-netcore.md)).
 
@@ -16,4 +14,6 @@ This is a direction, not a promise.
 ## Later
 
 - Adoption by gdal.netcore, one platform at a time, starting with Linux.
+- `check` reporting unrenamed copies left beside renamed libraries, and a warning
+  when a bundle holds two versions of one library.
 - Publishing to crates.io once the Rust API has settled.
