@@ -11,25 +11,40 @@ use crate::model::{Error, Result, SchemaVersion, Target};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyRule {
+    /// Policy ID and pattern, as `ID:PATTERN`.
     pub id: String,
+    /// What the rule matches.
     pub matcher: PolicyMatch,
+    /// A hard rule cannot be overridden by [`Policy::include`].
     pub hard: bool,
 }
 
+/// Test applied to a dependency name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyMatch {
+    /// Glob (`*`, `?`) on the file name. Case-insensitive for Windows.
     Basename(String),
+    /// Prefix of the full dependency name, such as `/usr/lib/`.
     PathPrefix(String),
 }
 
+/// Decides which dependencies the target system provides.
+///
+/// The default has no IDs or rules and a glibc floor of 2.35.
+/// [`Config::merge`](super::Config::merge) builds the rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
+    /// Selected policies: `linux-gnu` and `appimage-overlay` for Linux, `macos` or `windows`. Mandatory exclusions apply even when empty.
     pub ids: Vec<String>,
+    /// Basename globs to bundle despite a soft rule.
     pub include: Vec<String>,
+    /// Additional basename globs to leave to the system.
     pub exclude: Vec<String>,
+    /// Newest glibc version the bundle may require, as `MAJOR.MINOR`.
     pub glibc_floor: String,
+    /// Effective rules. Validation requires them to match `ids`.
     pub rules: Vec<PolicyRule>,
 }
 
@@ -45,12 +60,17 @@ impl Default for Policy {
     }
 }
 
+/// Partial [`Policy`]. A `None` field keeps the earlier value; lists replace.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyPatch {
+    /// Replaces the selected policy IDs.
     pub ids: Option<Vec<String>>,
+    /// Replaces the include globs.
     pub include: Option<Vec<String>>,
+    /// Replaces the exclude globs.
     pub exclude: Option<Vec<String>>,
+    /// Replaces the glibc floor.
     pub glibc_floor: Option<String>,
 }
 

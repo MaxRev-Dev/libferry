@@ -9,15 +9,38 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 pub(crate) use pe::parse_pe;
 
+/// Reads and rewrites native binaries.
+///
+/// [`LiefBackend`] is the implementation that [`plan`](crate::plan()),
+/// [`apply`](crate::apply()) and [`check`](crate::check()) use. They do not
+/// accept another one.
 pub trait EditingBackend {
     /// Inspect one requested target architecture without executing the input.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file cannot be read or parsed, does not match the target, or
+    /// uses an unsupported loader feature.
     fn inspect(&self, path: &Path, target: Target) -> Result<BinaryMetadata>;
 
     /// Check whether the recorded edits are representable for this input.
+    ///
+    /// Success does not guarantee that [`EditingBackend::edit`] succeeds.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the edits do not fit the file or its format.
     fn check_capability(&self, path: &Path, target: Target, edits: &Edits) -> Result<()>;
 
     /// Edit a staged copy, re-parse it and verify the requested changes and
     /// retained architecture/import invariants before returning success.
+    ///
+    /// The file is changed in place, so pass a copy. It does not sign Mach-O files.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the edit, the write or the verification fails. The file may then
+    /// be partly modified.
     fn edit(&self, staged: &Path, target: Target, edits: &Edits) -> Result<()>;
 }
 
