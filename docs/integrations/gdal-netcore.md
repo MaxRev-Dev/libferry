@@ -3,6 +3,16 @@
 > **Draft.** The side-by-side trial is in progress. No integration has shipped,
 > and nothing here has been accepted by gdal.netcore.
 
+## Trial status (2026-12-21)
+
+gdal.netcore's own `verify` and `smoke` scripts pass on libferry output for GDAL
+3.13.3 on `osx-arm64` and `linux-arm64`. The input was published packages from
+before gdal.netcore started renaming libraries, not fresh build output.
+`linux-x64`, `osx-x64` and renaming on `win-x64` have not been tried yet.
+
+gdal.netcore should keep its own `verify` step: `libferry check` does not report
+an old, unrenamed copy of a library left beside the renamed one.
+
 This page describes how libferry would take over the copy, rename and verify
 steps of [gdal.netcore](https://github.com/MaxRev-Dev/gdal.netcore). It is based
 on gdal.netcore main `04e435b` and release `v3.13.4.700`. The older
@@ -21,8 +31,9 @@ GisInternals SDK is gone (#307).
 | `proj.db` in `native/maxrev.gdal.core.libshared` | A data [extra](../configuration.md#extra-files) |
 | glibc floor 2.35 | Default `glibc_floor` |
 
-`plan` and `apply` need build output from before the rename step. Published
-packages are already renamed, so they can only be used to try `check`.
+`plan` and `apply` need files from before the rename step. Current packages are
+already renamed, so they can only be used to try `check`. Older ones such as
+`3.13.3.580` are not renamed and work for a first try.
 
 ## Linux
 
@@ -71,8 +82,8 @@ Differences to watch:
 
 - **Library search path.** gdal.netcore libraries have the RUNPATH
   `$ORIGIN:$ORIGIN/runtimes/<rid>/native` and tools have none. libferry writes
-  `$ORIGIN` for a flat folder, tools included, and this is not configurable.
-  Whether the second entry is needed is an open question for the trial.
+  `$ORIGIN` for a flat folder, tools included, and this is not configurable. The
+  .NET layouts tried on `linux-arm64` did not need the second entry.
 - **System libraries.** The two projects keep separate lists. For example,
   gdal.netcore treats `libcrypt` as a system library and libferry's `linux-gnu`
   policy does not. Compare the plan with the current package, and use
@@ -85,15 +96,15 @@ and `target = "osx-arm64"` or `"osx-x64"`.
 
 gdal.netcore requires `libgdal` to have the install ID (the name other files use
 to load it) `@rpath/libgdal.N.dylib`, so that external plugins can load it.
-libferry writes `@loader_path/...` by default. The candidate solution is:
+libferry writes `@loader_path/...` by default. Use this instead:
 
 ```toml
 [layout]
 macho_identity_style = "rpath"
 ```
 
-It applies to every file, not only `libgdal`, and has not been tested with
-gdal.netcore.
+It applies to every file, not only `libgdal`. gdal.netcore's `verify` and `smoke`
+pass with it on `osx-arm64`.
 
 ## Windows
 
