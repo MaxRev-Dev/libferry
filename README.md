@@ -25,18 +25,12 @@ everywhere:
 2. `apply` carries out that plan in a new folder.
 3. `check` verifies a finished folder.
 
-```mermaid
-flowchart LR
-  subgraph sources["Your build folders"]
-    direction TB
-    app["Your library"] --> dep1["libb.so.1"] --> dep2["libc-fixture.so.1"]
-  end
-  subgraph folder["One folder you can move"]
-    direction TB
-    app2["Your library"] --> dep3["libb-vendor.so.1"] --> dep4["libc-fixture-vendor.so.1"]
-  end
-  sources -- "plan, apply, check" --> folder
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.svg">
+  <img src="docs/assets/workflow-light.svg" alt="Flow chart. Plan: read each binary, skip system libraries, find the rest, repeat for each library found, then save plan.json. Apply: copy the sources, update references, sign on macOS, check it all and move the bundle into place. Check: read every file, check the layout, follow references and report.">
+</picture>
+
+[How it works](docs/how-it-works.md) explains each step.
 
 It never runs the input binaries and never edits your source files. It can also
 rename bundled libraries so they do not clash with libraries that the host
