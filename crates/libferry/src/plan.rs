@@ -3,12 +3,13 @@
 use crate::{
     Config, EditingBackend, Plan,
     backend::LiefBackend,
-    config::RenameMode,
+    config::{ExtraKind, MachoIdentityStyle, RenameMode, Seed},
     model::{
-        BinaryFormat, DependencyResolution, Edits, Error, FileKind, FileRole, ImportRename,
-        PlannedFile, ResolvedImport, Result, VersionDependencyChange, validate_relative_path,
+        BinaryFormat, BinaryMetadata, DependencyResolution, Diagnostic, Edits, Error, FileKind,
+        FileRole, ImportRename, PlannedFile, ResolvedImport, Result, Severity, SignatureState,
+        VersionDependencyChange, validate_relative_path,
     },
-    resolve::{self, Edge},
+    resolve::{self, Edge, Node},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -126,7 +127,7 @@ pub(crate) fn reference_name(config: &Config, importer: &str, destination: &str)
     if config.target.format() != BinaryFormat::MachO {
         return name.to_owned();
     }
-    if config.layout.macho_identity_style == crate::config::MachoIdentityStyle::Rpath {
+    if config.layout.macho_identity_style == MachoIdentityStyle::Rpath {
         format!("@rpath/{name}")
     } else {
         format!(
@@ -239,7 +240,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
         && !config
             .extras
             .iter()
-            .any(|extra| extra.kind == crate::config::ExtraKind::Plugin)
+            .any(|extra| extra.kind == ExtraKind::Plugin)
     {
         return Err(Error::new("at least one seed is required"));
     }
@@ -260,13 +261,41 @@ pub fn plan(config: &Config) -> Result<Plan> {
     let mut warnings = Vec::new();
     let nodes = resolve::discover(&config, &mut warnings)?;
     protect_sources(&config, &config.output, nodes.keys().cloned(), true)?;
-    let mut public_names = BTreeMap::new();
+    let public = public_destinations(&config, &nodes)?;
+    let placements = assign_destinations(&config, &nodes, &public)?;
+    let mut files = Vec::new();
+    for (source, node) in &nodes {
+        files.push(plan_native(
+            &config,
+            source,
+            node,
+            &placements,
+            &mut warnings,
+        )?);
+    }
+    plan_data(&config, &mut files)?;
+    Plan::new(config, files, warnings)
+}
+
+/// Where one discovered native file goes, with its original SHA-256.
+struct Placement {
+    destination: String,
+    sha256: String,
+    role: FileRole,
+}
+
+/// Destinations and roles chosen by the seeds and native plugin extras.
+fn public_destinations(
+    config: &Config,
+    nodes: &BTreeMap<PathBuf, Node>,
+) -> Result<BTreeMap<PathBuf, (String, FileRole)>> {
+    let mut public = BTreeMap::new();
     for seed in config.seeds.iter().cloned().chain(
         config
             .extras
             .iter()
-            .filter(|extra| extra.kind == crate::config::ExtraKind::Plugin)
-            .map(|extra| crate::config::Seed {
+            .filter(|extra| extra.kind == ExtraKind::Plugin)
+            .map(|extra| Seed {
                 path: extra.source.clone(),
                 role: Some(FileRole::Plugin),
                 destination: Some(extra.destination.clone()),
@@ -284,11 +313,11 @@ pub fn plan(config: &Config) -> Result<Plan> {
             )));
         }
         let destination = seed.destination.clone().map_or_else(
-            || basename(&seed.path).map(|name| in_dir(role_dir(&config, role), &name)),
+            || basename(&seed.path).map(|name| in_dir(role_dir(config, role), &name)),
             Ok,
         )?;
         validate_relative_path(&destination, false)?;
-        if let Some(previous) = public_names.insert(source, (destination.clone(), role))
+        if let Some(previous) = public.insert(source, (destination.clone(), role))
             && previous != (destination.clone(), role)
         {
             return Err(Error::new(format!(
@@ -297,9 +326,29 @@ pub fn plan(config: &Config) -> Result<Plan> {
             )));
         }
     }
-    let mut names = BTreeMap::new();
-    for (source, node) in &nodes {
-        let mut name = if let Some((destination, _)) = public_names.get(source) {
+    Ok(public)
+}
+
+/// Require a flat filename that the policy does not reserve for the system.
+fn stageable_name(config: &Config, name: &str) -> Result<()> {
+    flat_name(name)?;
+    if let Some(rule) = config.policy.excluded(config.target, name)? {
+        return Err(Error::new(format!(
+            "cannot stage system-library destination {name} ({rule})"
+        )));
+    }
+    Ok(())
+}
+
+/// Name every discovered file, renaming only internal libraries.
+fn assign_destinations(
+    config: &Config,
+    nodes: &BTreeMap<PathBuf, Node>,
+    public: &BTreeMap<PathBuf, (String, FileRole)>,
+) -> Result<BTreeMap<PathBuf, Placement>> {
+    let mut placements = BTreeMap::new();
+    for (source, node) in nodes {
+        let mut name = if let Some((destination, _)) = public.get(source) {
             leaf(destination).to_owned()
         } else if node.metadata.format != BinaryFormat::Pe
             && let Some(identity) = &node.metadata.self_identity
@@ -312,19 +361,14 @@ pub fn plan(config: &Config) -> Result<Plan> {
         } else {
             basename(source)?
         };
-        flat_name(&name)?;
-        if let Some(rule) = config.policy.excluded(config.target, &name)? {
-            return Err(Error::new(format!(
-                "cannot stage system-library destination {name} ({rule})"
-            )));
-        }
+        stageable_name(config, &name)?;
         let digest = sha256(source)?;
         if node.metadata.role == FileRole::Library
-            && !public_names.contains_key(source)
+            && !public.contains_key(source)
             && !config.rename.keeps(config.target, &name)
             && !(config.target.format() == BinaryFormat::Pe
                 && (crate::config::vc_runtime(&name)?
-                    || node.metadata.signature == crate::model::SignatureState::Present))
+                    || node.metadata.signature == SignatureState::Present))
         {
             let suffix = match config.rename.mode {
                 RenameMode::None => None,
@@ -333,17 +377,12 @@ pub fn plan(config: &Config) -> Result<Plan> {
             };
             if let Some(suffix) = suffix {
                 name = suffixed_name(config.target.format(), &name, &suffix);
-                flat_name(&name)?;
-                if let Some(rule) = config.policy.excluded(config.target, &name)? {
-                    return Err(Error::new(format!(
-                        "cannot stage system-library destination {name} ({rule})"
-                    )));
-                }
+                stageable_name(config, &name)?;
             }
         }
-        let (destination, role) = public_names.get(source).cloned().unwrap_or_else(|| {
+        let (destination, role) = public.get(source).cloned().unwrap_or_else(|| {
             (
-                in_dir(role_dir(&config, node.metadata.role), &name),
+                in_dir(role_dir(config, node.metadata.role), &name),
                 node.metadata.role,
             )
         });
@@ -354,224 +393,289 @@ pub fn plan(config: &Config) -> Result<Plan> {
                 "PE native destinations must share one flat loading directory",
             ));
         }
-        names.insert(source.clone(), (destination, digest, role));
+        placements.insert(
+            source.clone(),
+            Placement {
+                destination,
+                sha256: digest,
+                role,
+            },
+        );
     }
-    let mut files = Vec::new();
-    for (source, node) in &nodes {
-        let (destination, digest, role) = &names[source];
-        let mut edits = Edits::default();
-        let metadata = &node.metadata;
-        let identity = reference_name(&config, destination, destination);
-        if metadata.role == FileRole::Library
-            && (metadata.format == BinaryFormat::Elf || metadata.self_identity.is_some())
-            && metadata.self_identity.as_ref() != Some(&identity)
-            // PE's export-directory Name is not used by the loader. Keep
-            // the existing value unless this file is actually being renamed.
-            && !(metadata.format == BinaryFormat::Pe
-                && (basename(source)?.eq_ignore_ascii_case(leaf(destination))
-                    || metadata.self_identity.as_ref()
-                        .is_some_and(|s| s.eq_ignore_ascii_case(leaf(destination)))))
-        {
-            edits.self_identity = Some(identity);
-        }
-        if metadata.format != BinaryFormat::Pe {
-            let token = if metadata.format == BinaryFormat::Elf {
-                "$ORIGIN"
-            } else {
-                "@loader_path"
+    Ok(placements)
+}
+
+/// Decide every edit, import resolution and signing action for one file.
+fn plan_native(
+    config: &Config,
+    source: &Path,
+    node: &Node,
+    placements: &BTreeMap<PathBuf, Placement>,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<PlannedFile> {
+    let placement = &placements[source];
+    let metadata = &node.metadata;
+    let mut edits = Edits {
+        self_identity: identity_edit(config, source, metadata, &placement.destination)?,
+        lookup_paths: lookup_path_edit(config, node, &placement.destination, placements),
+        select_slice: metadata.fat_input.then_some(metadata.architecture),
+        ..Edits::default()
+    };
+    let imports = plan_imports(config, source, node, placements, &mut edits, warnings)?;
+    check_edits(config, source, metadata, &mut edits)?;
+    let (sign, replaces_macho_signature) =
+        plan_signing(config, source, metadata, &edits, warnings)?;
+    Ok(PlannedFile {
+        source: source.to_path_buf(),
+        sha256: placement.sha256.clone(),
+        destination: placement.destination.clone(),
+        kind: FileKind::Native,
+        role: placement.role,
+        imports,
+        edits,
+        sign,
+        replaces_macho_signature,
+    })
+}
+
+fn identity_edit(
+    config: &Config,
+    source: &Path,
+    metadata: &BinaryMetadata,
+    destination: &str,
+) -> Result<Option<String>> {
+    let identity = reference_name(config, destination, destination);
+    let changed = metadata.role == FileRole::Library
+        && (metadata.format == BinaryFormat::Elf || metadata.self_identity.is_some())
+        && metadata.self_identity.as_ref() != Some(&identity)
+        // PE's export-directory Name is not used by the loader. Keep
+        // the existing value unless this file is actually being renamed.
+        && !(metadata.format == BinaryFormat::Pe
+            && (basename(source)?.eq_ignore_ascii_case(leaf(destination))
+                || metadata.self_identity.as_ref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(leaf(destination)))));
+    Ok(changed.then_some(identity))
+}
+
+/// Search paths from the importer to its bundled dependencies, if they change.
+fn lookup_path_edit(
+    config: &Config,
+    node: &Node,
+    destination: &str,
+    placements: &BTreeMap<PathBuf, Placement>,
+) -> Option<Vec<String>> {
+    let metadata = &node.metadata;
+    let token = match metadata.format {
+        BinaryFormat::Elf => "$ORIGIN",
+        BinaryFormat::MachO => "@loader_path",
+        BinaryFormat::Pe => return None,
+    };
+    let mut paths = Vec::new();
+    if metadata.format == BinaryFormat::Elf
+        || config.layout.macho_identity_style == MachoIdentityStyle::Rpath
+    {
+        for (_, edge) in &node.edges {
+            let path = match edge {
+                Edge::Bundled(dependency) => {
+                    lookup_path(token, destination, &placements[dependency].destination)
+                }
+                Edge::MissingWeak(_) => token.to_owned(),
+                Edge::System(_) => continue,
             };
-            let mut paths = Vec::new();
-            if metadata.format == BinaryFormat::Elf
-                || config.layout.macho_identity_style == crate::config::MachoIdentityStyle::Rpath
-            {
-                for (_, edge) in &node.edges {
-                    let path = match edge {
-                        Edge::Bundled(source) => lookup_path(token, destination, &names[source].0),
-                        Edge::MissingWeak(_) => token.to_owned(),
-                        Edge::System(_) => continue,
-                    };
-                    if !paths.contains(&path) {
-                        paths.push(path);
-                    }
-                }
-                if paths.is_empty() {
-                    paths.push(token.to_owned());
-                }
-            }
-            if metadata.format == BinaryFormat::Elf {
-                if !metadata.rpath.is_empty() || metadata.runpath.as_ref() != Some(&paths) {
-                    edits.lookup_paths = Some(paths);
-                }
-            } else {
-                if metadata.rpath != paths {
-                    edits.lookup_paths = Some(paths);
-                }
-                if metadata.fat_input {
-                    edits.select_slice = Some(metadata.architecture);
-                }
-            }
+            push_unique(&mut paths, path);
         }
-        let mut imports = Vec::new();
-        for (import, edge) in &node.edges {
-            let resolution = match edge {
-                Edge::System(rule) => DependencyResolution::System { rule: rule.clone() },
-                Edge::MissingWeak(reason) => {
-                    let name = import.name.rsplit('/').next().unwrap_or(&import.name);
-                    flat_name(name)?;
-                    if names.values().any(|(destination, _, _)| {
-                        config.target.destination_key(leaf(destination))
-                            == config.target.destination_key(name)
-                    }) {
-                        return Err(resolve::contextual(
-                            Error::new(
-                                "unresolved weak dependency would collide with a bundled filename",
-                            ),
-                            &config,
-                            source,
-                            Some(&import.name),
-                        ));
-                    }
-                    let new_name = reference_name(
-                        &config,
-                        destination,
-                        &in_dir(parent_dir(destination), name),
-                    );
-                    if import.name != new_name {
-                        let edit = ImportRename {
+        if paths.is_empty() {
+            paths.push(token.to_owned());
+        }
+    }
+    let changed = if metadata.format == BinaryFormat::Elf {
+        !metadata.rpath.is_empty() || metadata.runpath.as_ref() != Some(&paths)
+    } else {
+        metadata.rpath != paths
+    };
+    changed.then_some(paths)
+}
+
+fn push_unique<T: PartialEq>(items: &mut Vec<T>, item: T) {
+    if !items.contains(&item) {
+        items.push(item);
+    }
+}
+
+/// Record each import's resolution and add the edits that point it there.
+fn plan_imports(
+    config: &Config,
+    source: &Path,
+    node: &Node,
+    placements: &BTreeMap<PathBuf, Placement>,
+    edits: &mut Edits,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<Vec<ResolvedImport>> {
+    let destination = &placements[source].destination;
+    let mut imports = Vec::new();
+    for (import, edge) in &node.edges {
+        let resolution = match edge {
+            Edge::System(rule) => DependencyResolution::System { rule: rule.clone() },
+            Edge::MissingWeak(reason) => {
+                let name = import.name.rsplit('/').next().unwrap_or(&import.name);
+                flat_name(name)?;
+                if placements.values().any(|placement| {
+                    config.target.destination_key(leaf(&placement.destination))
+                        == config.target.destination_key(name)
+                }) {
+                    return Err(resolve::contextual(
+                        Error::new(
+                            "unresolved weak dependency would collide with a bundled filename",
+                        ),
+                        config,
+                        source,
+                        Some(&import.name),
+                    ));
+                }
+                let new_name =
+                    reference_name(config, destination, &in_dir(parent_dir(destination), name));
+                if import.name != new_name {
+                    push_unique(
+                        &mut edits.imports,
+                        ImportRename {
                             old_name: import.name.clone(),
                             new_name,
                             kind: import.kind,
-                        };
-                        if !edits.imports.contains(&edit) {
-                            edits.imports.push(edit);
-                        }
-                    }
-                    let mut diagnostic = resolve::contextual(
-                        Error::new(reason),
-                        &config,
-                        source,
-                        Some(&import.name),
-                    )
-                    .0;
-                    diagnostic.severity = crate::model::Severity::Warning;
-                    warnings.push(diagnostic);
-                    DependencyResolution::MissingWeak {
-                        reason: reason.clone(),
-                    }
+                        },
+                    );
                 }
-                Edge::Bundled(source) => {
-                    let dependency_destination = &names[source].0;
-                    let new_name = &reference_name(&config, destination, dependency_destination);
-                    if &import.name != new_name
-                        && !(metadata.format == BinaryFormat::Pe
-                            && import.name.eq_ignore_ascii_case(new_name))
-                    {
-                        let edit = ImportRename {
+                warnings.push(warning(config, source, Some(&import.name), reason));
+                DependencyResolution::MissingWeak {
+                    reason: reason.clone(),
+                }
+            }
+            Edge::Bundled(dependency) => {
+                let dependency_destination = &placements[dependency].destination;
+                let new_name = reference_name(config, destination, dependency_destination);
+                if import.name != new_name
+                    && !(node.metadata.format == BinaryFormat::Pe
+                        && import.name.eq_ignore_ascii_case(&new_name))
+                {
+                    push_unique(
+                        &mut edits.imports,
+                        ImportRename {
                             old_name: import.name.clone(),
                             new_name: new_name.clone(),
                             kind: import.kind,
-                        };
-                        if !edits.imports.contains(&edit) {
-                            edits.imports.push(edit);
-                        }
-                        if !import.version_requirements.is_empty() {
-                            let edit = VersionDependencyChange {
+                        },
+                    );
+                    if !import.version_requirements.is_empty() {
+                        push_unique(
+                            &mut edits.version_dependencies,
+                            VersionDependencyChange {
                                 old_name: import.name.clone(),
-                                new_name: new_name.clone(),
-                            };
-                            if !edits.version_dependencies.contains(&edit) {
-                                edits.version_dependencies.push(edit);
-                            }
-                        }
-                    }
-                    DependencyResolution::Bundled {
-                        destination: dependency_destination.clone(),
+                                new_name,
+                            },
+                        );
                     }
                 }
-            };
-            imports.push(ResolvedImport {
-                name: import.name.clone(),
-                kind: import.kind,
-                resolution,
-            });
-        }
-        if metadata.format == BinaryFormat::Pe {
-            if edits != Edits::default()
-                && metadata.signature == crate::model::SignatureState::Present
-            {
-                if !config.allow_pe_signature_loss {
-                    return Err(resolve::contextual(
-                        Error::new("PE signature-loss consent required for edit"),
-                        &config,
-                        source,
-                        None,
-                    ));
+                DependencyResolution::Bundled {
+                    destination: dependency_destination.clone(),
                 }
-                edits.remove_pe_signature = true;
             }
-            (edits.pe_backend, edits.pe_fallback_reason) = crate::pe_edit::backend(
-                source,
-                &crate::backend::parse_pe(source, config.target)?,
-                &edits,
-            )
-            .map_err(|e| resolve::contextual(e, &config, source, None))?;
-        } else {
-            LiefBackend.check_capability(source, config.target, &edits)?;
-        }
-        let sign = metadata.requires_signing(&edits);
-        let replaces_macho_signature = sign && crate::sign::loses_significant_signature(source)?;
-        if replaces_macho_signature {
-            if !config.allow_macho_signature_loss {
-                return Err(resolve::contextual(
-                    Error::new("Mach-O signature-loss consent required for edit"),
-                    &config,
-                    source,
-                    None,
-                ));
-            }
-            let mut diagnostic = resolve::contextual(
-                Error::new(
-                    "Mach-O signature and entitlements will be replaced with an ad-hoc signature",
-                ),
-                &config,
-                source,
-                None,
-            )
-            .0;
-            diagnostic.severity = crate::model::Severity::Warning;
-            warnings.push(diagnostic);
-        }
-        if sign && metadata.signature == crate::model::SignatureState::Invalid {
-            let mut diagnostic = resolve::contextual(
-                Error::new(format!(
-                    "invalid Mach-O signature will be replaced with an ad-hoc signature: {}",
-                    metadata
-                        .signature_error
-                        .as_deref()
-                        .unwrap_or("verification failed")
-                )),
-                &config,
-                source,
-                None,
-            )
-            .0;
-            diagnostic.severity = crate::model::Severity::Warning;
-            warnings.push(diagnostic);
-        }
-        files.push(PlannedFile {
-            source: source.clone(),
-            sha256: digest.clone(),
-            destination: destination.clone(),
-            kind: FileKind::Native,
-            role: *role,
-            imports,
-            edits,
-            sign,
-            replaces_macho_signature,
+        };
+        imports.push(ResolvedImport {
+            name: import.name.clone(),
+            kind: import.kind,
+            resolution,
         });
     }
+    Ok(imports)
+}
+
+/// Check that the edits are possible. For PE, also require consent to drop a
+/// signature and record the editing method.
+fn check_edits(
+    config: &Config,
+    source: &Path,
+    metadata: &BinaryMetadata,
+    edits: &mut Edits,
+) -> Result<()> {
+    if metadata.format != BinaryFormat::Pe {
+        return LiefBackend.check_capability(source, config.target, edits);
+    }
+    if *edits != Edits::default() && metadata.signature == SignatureState::Present {
+        if !config.allow_pe_signature_loss {
+            return Err(resolve::contextual(
+                Error::new("PE signature-loss consent required for edit"),
+                config,
+                source,
+                None,
+            ));
+        }
+        edits.remove_pe_signature = true;
+    }
+    (edits.pe_backend, edits.pe_fallback_reason) = crate::pe_edit::backend(
+        source,
+        &crate::backend::parse_pe(source, config.target)?,
+        edits,
+    )
+    .map_err(|e| resolve::contextual(e, config, source, None))?;
+    Ok(())
+}
+
+/// Whether to sign ad hoc, and whether that replaces a significant signature.
+fn plan_signing(
+    config: &Config,
+    source: &Path,
+    metadata: &BinaryMetadata,
+    edits: &Edits,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<(bool, bool)> {
+    let sign = metadata.requires_signing(edits);
+    let replaces_macho_signature = sign && crate::sign::loses_significant_signature(source)?;
+    if replaces_macho_signature {
+        if !config.allow_macho_signature_loss {
+            return Err(resolve::contextual(
+                Error::new("Mach-O signature-loss consent required for edit"),
+                config,
+                source,
+                None,
+            ));
+        }
+        warnings.push(warning(
+            config,
+            source,
+            None,
+            "Mach-O signature and entitlements will be replaced with an ad-hoc signature",
+        ));
+    }
+    if sign && metadata.signature == SignatureState::Invalid {
+        warnings.push(warning(
+            config,
+            source,
+            None,
+            format!(
+                "invalid Mach-O signature will be replaced with an ad-hoc signature: {}",
+                metadata
+                    .signature_error
+                    .as_deref()
+                    .unwrap_or("verification failed")
+            ),
+        ));
+    }
+    Ok((sign, replaces_macho_signature))
+}
+
+fn warning(
+    config: &Config,
+    source: &Path,
+    dependency: Option<&str>,
+    message: impl Into<String>,
+) -> Diagnostic {
+    let mut diagnostic = resolve::contextual(Error::new(message), config, source, dependency).0;
+    diagnostic.severity = Severity::Warning;
+    diagnostic
+}
+
+fn plan_data(config: &Config, files: &mut Vec<PlannedFile>) -> Result<()> {
     for extra in &config.extras {
-        if extra.kind == crate::config::ExtraKind::Data {
+        if extra.kind == ExtraKind::Data {
             let source = resolve::canonical_file(&extra.source)?;
             crate::backend::validate_data(&source)?;
             files.push(PlannedFile {
@@ -587,7 +691,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             });
         }
     }
-    Plan::new(config, files, warnings)
+    Ok(())
 }
 
 impl Plan {
