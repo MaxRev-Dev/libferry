@@ -33,7 +33,7 @@ not copied. See [policies](policies.md).
 
 | Field | Meaning |
 |---|---|
-| `ids` | `linux-gnu`, `appimage-overlay`, `macos` or `windows`, matching the target |
+| `ids` | `linux-gnu`, `appimage-overlay`, `macos` or `windows`, matching the target. The `windows` rules differ between x64 and Arm64 |
 | `include` | File name patterns to bundle even if a soft rule excludes them |
 | `exclude` | File name patterns to treat as system libraries |
 | `glibc_floor` | Highest glibc version the bundle may require, default `"2.35"` |

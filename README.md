@@ -3,7 +3,7 @@
 [![CI](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange)](Cargo.toml)
-[![Targets](https://img.shields.io/badge/targets-linux--x64%20%7C%20linux--arm64%20%7C%20osx--x64%20%7C%20osx--arm64%20%7C%20win--x64-lightgrey)](#targets-and-presets)
+[![Targets](https://img.shields.io/badge/targets-linux--x64%20%7C%20linux--arm64%20%7C%20osx--x64%20%7C%20osx--arm64%20%7C%20win--x64%20%7C%20win--arm64-lightgrey)](#targets-and-presets)
 
 libferry copies a native program or library, together with the shared libraries
 it needs, into one folder that you can move elsewhere. That set of files is
@@ -67,7 +67,10 @@ Any supported system can build a bundle for any of these targets. The names are
 |---|---|---|
 | ELF | `linux-x64`, `linux-arm64` | glibc only, default minimum version 2.35 |
 | Mach-O | `osx-x64`, `osx-arm64` | macOS |
-| PE | `win-x64` | Windows 10 or later |
+| PE | `win-x64`, `win-arm64` | Windows 10 or later |
+
+`win-arm64` has not been run on real Windows ARM hardware yet. See
+[limits](docs/limits.md#windows-pe).
 
 A preset decides where files go inside the bundle.
 

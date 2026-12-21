@@ -41,6 +41,13 @@
 - Longer names are written into a new read-only `.dllname` section or unused
   space; rebuilding the file with LIEF is the last resort. Long delay imports and
   forwarders cannot use a rebuild.
+- `win-arm64` has not been run on real Windows ARM hardware yet. Its edits are
+  verified only by reading the files again.
+- Some Windows ARM files also hold code for x64 programs. ARM64X files, such as
+  Microsoft's Arm64 Visual C++ runtime, are copied unchanged into `win-arm64`
+  bundles. `plan` refuses to edit them, so keep their names and the names of
+  their dependencies with `--keep`. Only the dependencies that an Arm64 program
+  sees are followed. ARM64EC files are refused.
 - Editing is not supported for bound import tables, old-style delay imports,
   managed (.NET) files, imports by path or non-ASCII names.
 - Editing a signed file needs `--allow-pe-signature-loss`. Unchanged signed files
