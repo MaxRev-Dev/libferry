@@ -491,7 +491,7 @@ fn check_accepts_equivalent_lookup_paths_without_allowing_escapes() {
         for paths in [
             &["TOKEN/"][..],
             &["TOKEN/missing/", "TOKEN/"],
-            // gdal.netcore's RUNPATH: the second directory need not exist.
+            // Two-entry RUNPATH: the second directory need not exist.
             &["TOKEN", "TOKEN/runtimes/linux-x64/native"],
         ] {
             assert_eq!(findings(paths), [""; 0], "{target} {paths:?}");
@@ -542,17 +542,17 @@ fn exact_and_nested_data_extras_are_credited_to_their_destinations() {
         Extra {
             source: data,
             kind: ExtraKind::Data,
-            destination: "share/gdal".into(),
+            destination: "share/app".into(),
         },
         Extra {
             source: nested,
             kind: ExtraKind::Data,
-            destination: "share/gdal/nested".into(),
+            destination: "share/app/nested".into(),
         },
         Extra {
             source: extra,
             kind: ExtraKind::Data,
-            destination: "share/gdal/extra.csv".into(),
+            destination: "share/app/extra.csv".into(),
         },
     ];
     relocate(&mut config);
@@ -570,12 +570,12 @@ fn plugin_extra_under_data_directory_is_checked_as_native() {
         Extra {
             source: data,
             kind: ExtraKind::Data,
-            destination: "share/gdal".into(),
+            destination: "share/app".into(),
         },
         Extra {
             source: fixture(Target::LinuxX64).join("liba.so"),
             kind: ExtraKind::Plugin,
-            destination: "share/gdal/plugins/liba.so".into(),
+            destination: "share/app/plugins/liba.so".into(),
         },
     ];
     relocate(&mut config);

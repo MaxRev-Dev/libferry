@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only comparison of two GDAL native directories."""
+"""Read-only comparison of two native library directories."""
 
 import argparse
 from collections import Counter, defaultdict

@@ -68,16 +68,16 @@ plugin folder. For example, `extras.toml`:
 ```toml
 schema_version = 1
 [[extras]]
-source = "/absolute/sdk/resources/proj.db"
+source = "/absolute/sdk/resources/data.db"
 kind = "data"
-destination = "runtimes/linux-arm64/native/resources/proj.db"
+destination = "runtimes/linux-arm64/native/resources/data.db"
 ```
 
 Pass the same extras to `check`, or it reports the files as unexpected:
 
 ```sh
 libferry plan --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \
-  --seed "$SDK/libgdal.so.39" --search-root "$SDK" \
+  --seed "$SDK/libfoo.so.1" --search-root "$SDK" \
   --rename suffix --suffix=-vendor --keep 'libgomp.so.*' \
   --output "$WORK/nuget" --plan-file "$WORK/nuget.json"
 libferry apply --plan-file "$WORK/nuget.json"
