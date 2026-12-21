@@ -1,5 +1,8 @@
 # gdal.netcore: native dependency discovery, bundling and linking
 
+> Note (2026-12-21): gdal.netcore #305 and #307 supersede the GisInternals sections
+> below. See the [current mapping](../../../../docs/integrations/gdal-netcore.md).
+
 Repository: `gdal.netcore/`. All paths below are relative to it. Read-only analysis; nothing was built or run.
 Scope note: the repo ships win-x64 only on Windows (no win-arm64: `win/RID.opt:9` `BUILD_ARCH = x64`, `win/partials.psm1:3-72` hardcodes `release-1930-x64`, `win/vcpkg-makefile.vc:12` `VCPKG_RID = x64-windows`). Linux and macOS ship x64 and arm64 (matrix in `.github/workflows/unix.yml:32-33,253-254` and `.github/workflows/macos.yml:34`).
 
