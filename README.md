@@ -1,4 +1,9 @@
-# libferry
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="libferry" width="360">
+  </picture>
+</h1>
 
 [![CI](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
@@ -19,6 +24,19 @@ everywhere:
 1. `plan` reads the binaries and writes down what it would copy and change.
 2. `apply` carries out that plan in a new folder.
 3. `check` verifies a finished folder.
+
+```mermaid
+flowchart LR
+  subgraph sources["Your build folders"]
+    direction TB
+    app["Your library"] --> dep1["libb.so.1"] --> dep2["libc-fixture.so.1"]
+  end
+  subgraph folder["One folder you can move"]
+    direction TB
+    app2["Your library"] --> dep3["libb-vendor.so.1"] --> dep4["libc-fixture-vendor.so.1"]
+  end
+  sources -- "plan, apply, check" --> folder
+```
 
 It never runs the input binaries and never edits your source files. It can also
 rename bundled libraries so they do not clash with libraries that the host
@@ -58,6 +76,17 @@ A seed is a file you want in the bundle. A search root is a folder where
 libferry looks for the libraries the seed needs. Read `plan.json` before you
 apply it.
 
+The result, with the two libraries renamed and `liba.so` updated to load them:
+
+```text
+Bundle check passed: .../relocated
+
+relocated
+├── liba.so
+├── libb-vendor.so.1
+└── libc-fixture-vendor.so.1
+```
+
 ## Targets and presets
 
 Any supported system can build a bundle for any of these targets. The names are
@@ -81,9 +110,11 @@ A preset decides where files go inside the bundle.
 
 ## Documentation
 
+- [How it works](docs/how-it-works.md), with diagrams
 - [Command line](docs/cli.md)
 - [Configuration files and presets](docs/configuration.md)
 - [Using the Rust library](docs/library.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Limits](docs/limits.md)
 - [System library policies](docs/policies.md)
 - [gdal.netcore mapping (draft)](docs/integrations/gdal-netcore.md)
