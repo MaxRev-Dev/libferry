@@ -69,6 +69,9 @@ pub enum Target {
     /// `win-x64`: 64-bit x86 Windows.
     #[serde(rename = "win-x64")]
     WinX64,
+    /// `win-arm64`: 64-bit Arm Windows.
+    #[serde(rename = "win-arm64")]
+    WinArm64,
 }
 
 pub(crate) fn case_key(name: &str, insensitive: bool) -> String {
@@ -91,7 +94,7 @@ impl Target {
         match self {
             Self::LinuxX64 | Self::LinuxArm64 => TargetOs::Linux,
             Self::OsxX64 | Self::OsxArm64 => TargetOs::Macos,
-            Self::WinX64 => TargetOs::Windows,
+            Self::WinX64 | Self::WinArm64 => TargetOs::Windows,
         }
     }
 
@@ -99,7 +102,7 @@ impl Target {
     pub fn architecture(self) -> Architecture {
         match self {
             Self::LinuxX64 | Self::OsxX64 | Self::WinX64 => Architecture::X64,
-            Self::LinuxArm64 | Self::OsxArm64 => Architecture::Arm64,
+            Self::LinuxArm64 | Self::OsxArm64 | Self::WinArm64 => Architecture::Arm64,
         }
     }
 
@@ -130,6 +133,7 @@ impl fmt::Display for Target {
             Self::OsxX64 => "osx-x64",
             Self::OsxArm64 => "osx-arm64",
             Self::WinX64 => "win-x64",
+            Self::WinArm64 => "win-arm64",
         })
     }
 }
@@ -144,6 +148,7 @@ impl FromStr for Target {
             "osx-x64" => Ok(Self::OsxX64),
             "osx-arm64" => Ok(Self::OsxArm64),
             "win-x64" => Ok(Self::WinX64),
+            "win-arm64" => Ok(Self::WinArm64),
             _ => Err(Error::new(format!("unsupported target {rid:?}"))),
         }
     }
@@ -447,7 +452,7 @@ pub struct Plan {
     pub warnings: Vec<Diagnostic>,
 }
 
-// Increment whenever reviewed policy data changes.
+// Increment whenever reviewed policy data of an existing target changes.
 const POLICY_DATA_VERSION: u32 = 3;
 
 impl Plan {

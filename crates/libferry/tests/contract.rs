@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use libferry::config::{Config, ConfigPatch, Preset, RenameMode};
@@ -18,7 +19,7 @@ fn config_from(text: &str) -> Result<Config, libferry::Error> {
 }
 
 #[test]
-fn exactly_five_canonical_rids_with_explicit_os_arch_and_abi() {
+fn exactly_six_canonical_rids_with_explicit_os_arch_and_abi() {
     for (rid, os, arch, abi, format) in [
         (
             "linux-x64",
@@ -55,6 +56,13 @@ fn exactly_five_canonical_rids_with_explicit_os_arch_and_abi() {
             Abi::Windows,
             BinaryFormat::Pe,
         ),
+        (
+            "win-arm64",
+            TargetOs::Windows,
+            Architecture::Arm64,
+            Abi::Windows,
+            BinaryFormat::Pe,
+        ),
     ] {
         let target: Target = rid.parse().unwrap();
         assert_eq!(target.to_string(), rid);
@@ -63,7 +71,7 @@ fn exactly_five_canonical_rids_with_explicit_os_arch_and_abi() {
         assert_eq!(target.abi(), abi);
         assert_eq!(target.format(), format);
     }
-    for unsupported in ["linux-musl-x64", "win-arm64", "macos-arm64", "x86_64", ""] {
+    for unsupported in ["linux-musl-x64", "win-arm64ec", "macos-arm64", "x86_64", ""] {
         assert!(unsupported.parse::<Target>().is_err(), "{unsupported}");
     }
 }
@@ -77,7 +85,7 @@ fn strict_config_schema_rejects_missing_version_and_unknown_fields() {
         "schema_version = 1\nunknown = true",
         "schema_version = 1\n[rename]\nunknown = true",
         "schema_version = 1\n[[seeds]]\npath = 'liba.so'\nunknown = true",
-        "schema_version = 1\ntarget = 'win-arm64'",
+        "schema_version = 1\ntarget = 'win-x86'",
     ] {
         assert!(ConfigPatch::from_toml(invalid, &base).is_err(), "{invalid}");
     }
@@ -93,6 +101,7 @@ fn literal_flat_layout_and_default_policy_for_each_rid() {
         ("osx-x64", "macos"),
         ("osx-arm64", "macos"),
         ("win-x64", "windows"),
+        ("win-arm64", "windows"),
     ] {
         let config = config_from(&format!(
             "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'"
@@ -107,6 +116,47 @@ fn literal_flat_layout_and_default_policy_for_each_rid() {
         assert_eq!(config.policy.glibc_floor, "2.35");
         assert!(!config.allow_pe_signature_loss);
     }
+}
+
+#[test]
+fn windows_system_libraries_follow_the_target_architecture() {
+    let rules = |rid: &str| {
+        config_from(&format!(
+            "schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'"
+        ))
+        .unwrap()
+        .policy
+        .rules
+        .into_iter()
+        .map(|rule| (rule.id, rule.hard))
+        .collect::<BTreeSet<_>>()
+    };
+    let (x64, arm64) = (rules("win-x64"), rules("win-arm64"));
+    for (id, hard, on_x64, on_arm64) in [
+        ("windows:kernel32.dll", true, true, true),
+        ("windows:d3d11.dll", false, true, true),
+        // Not in System32 of Arm64 Windows, so it must come from a search root.
+        ("windows:difxapi.dll", true, true, false),
+        ("windows:wmvcore.dll", false, true, false),
+        ("windows:aadauthhelper.dll", false, false, true),
+    ] {
+        assert_eq!(x64.contains(&(id.into(), hard)), on_x64, "win-x64 {id}");
+        assert_eq!(
+            arm64.contains(&(id.into(), hard)),
+            on_arm64,
+            "win-arm64 {id}"
+        );
+    }
+    let hard = |rules: &BTreeSet<(String, bool)>| {
+        rules
+            .iter()
+            .filter(|r| r.1)
+            .cloned()
+            .collect::<BTreeSet<_>>()
+    };
+    let mut expected = hard(&x64);
+    expected.remove(&("windows:difxapi.dll".to_owned(), true));
+    assert_eq!(hard(&arm64), expected);
 }
 
 #[test]
@@ -461,6 +511,7 @@ fn destination_case_collisions_depend_on_target_not_build_host() {
         "osx-x64",
         "osx-arm64",
         "win-x64",
+        "win-arm64",
     ] {
         let case_sensitive = rid.starts_with("linux-");
         let text = format!("schema_version = 1\ntarget = '{rid}'\noutput = 'bundle'");

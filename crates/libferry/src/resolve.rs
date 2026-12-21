@@ -193,7 +193,7 @@ pub(crate) fn discover(
                     if config.policy.rules.iter().any(|r| r.id == rule && !r.hard) {
                         let basename = import.name.rsplit('/').next().unwrap_or(&import.name);
                         for root in &config.search_roots {
-                            let local = if config.target == crate::Target::WinX64 {
+                            let local = if config.target.format() == BinaryFormat::Pe {
                                 fs::read_dir(root).into_iter().flatten().filter_map(|entry| entry.ok())
                                     .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.eq_ignore_ascii_case(basename)))
                                     .map(|entry| entry.path()).filter(|path| path.is_file()).min()

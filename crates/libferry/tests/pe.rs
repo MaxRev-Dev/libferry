@@ -1,16 +1,56 @@
 use libferry::backend::LiefBackend;
 use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
-use libferry::model::PeEditBackend;
+use libferry::model::{Architecture, PeEditBackend};
 use libferry::{Config, EditingBackend, Target, apply, check, plan};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-fn setup(root: &Path) -> Config {
+const TARGETS: [Target; 2] = [Target::WinX64, Target::WinArm64];
+
+fn fixtures(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries")
+        .join(name)
+}
+
+/// Whether this process can load DLLs for `target`. A CI job must not skip the
+/// load because its tests were built for another architecture.
+fn loads_natively(target: Target) -> bool {
+    let arch = match target.architecture() {
+        Architecture::X64 => "x86_64",
+        Architecture::Arm64 => "aarch64",
+    };
+    let native = cfg!(windows) && std::env::consts::ARCH == arch;
+    let required = std::env::var("LIBFERRY_REQUIRE_REAL").as_deref() == Ok("1")
+        && std::env::var("LIBFERRY_TEST_RID").is_ok_and(|rid| rid == target.to_string());
+    assert!(
+        native || !required,
+        "the {target} job cannot load {target} DLLs"
+    );
+    native
+}
+
+/// Loads the DLLs as `a` and `b` in a new process and runs `check`.
+fn load(root: &Path, dlls: &[&Path], check: &str) {
+    let script = format!(
+        "import ctypes,sys; a,b=[ctypes.WinDLL(p,winmode=0x1100) for p in (sys.argv[1],sys.argv[-1])]; {check}"
+    );
+    let result = std::process::Command::new("python")
+        .arg("-c")
+        .arg(script)
+        .args(dlls)
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(result.success());
+}
+
+fn setup(root: &Path, target: Target) -> Config {
     let input = root.join("input");
     fs::create_dir(&input).unwrap();
-    for entry in
-        fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/win-x64"))
-            .unwrap()
-    {
+    for entry in fs::read_dir(fixtures(&target.to_string())).unwrap() {
         let entry = entry.unwrap();
         fs::copy(entry.path(), input.join(entry.file_name())).unwrap();
     }
@@ -18,7 +58,7 @@ fn setup(root: &Path) -> Config {
         &Preset::flat().unwrap(),
         None,
         ConfigPatch {
-            target: Some(Target::WinX64),
+            target: Some(target),
             output: Some(root.join("bundle")),
             search_roots: Some(vec![input.clone()]),
             seeds: Some(vec![Seed {
@@ -54,9 +94,15 @@ fn lief_rebuild_is_last_resort_when_both_placements_are_blocked() {
 }
 
 fn edit_and_verify(backend: PeEditBackend) {
+    for target in TARGETS {
+        edit_and_verify_target(backend, target);
+    }
+}
+
+fn edit_and_verify_target(backend: PeEditBackend, target: Target) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, target);
     if backend == PeEditBackend::InPlace {
         config.seeds.push(Seed {
             path: root.join("input/b-dependency.dll"),
@@ -101,8 +147,8 @@ fn edit_and_verify(backend: PeEditBackend) {
         binary.optional_header().checksum(),
         binary.compute_checksum()
     );
-    let before = LiefBackend.inspect(&entry.source, Target::WinX64).unwrap();
-    let after = LiefBackend.inspect(&a, Target::WinX64).unwrap();
+    let before = LiefBackend.inspect(&entry.source, target).unwrap();
+    let after = LiefBackend.inspect(&a, target).unwrap();
     assert_eq!(
         before
             .imports
@@ -127,7 +173,7 @@ fn edit_and_verify(backend: PeEditBackend) {
         let b_output = config.output.join(&b.destination);
         assert_eq!(
             LiefBackend
-                .inspect(&b_output, Target::WinX64)
+                .inspect(&b_output, target)
                 .unwrap()
                 .self_identity
                 .as_deref(),
@@ -141,10 +187,8 @@ fn edit_and_verify(backend: PeEditBackend) {
         );
     }
     // Execute only these committed, trusted test fixtures on matching hosts.
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        let result = std::process::Command::new("python").arg("-c").arg("import ctypes,sys; a=ctypes.WinDLL(sys.argv[1],winmode=0x1100); assert a.fixture_a()==42").arg(&a).current_dir(&root).status().unwrap();
-        assert!(result.success());
+    if loads_natively(target) {
+        load(&root, &[&a], "assert a.fixture_a()==42");
     }
 }
 
@@ -152,7 +196,7 @@ fn edit_and_verify(backend: PeEditBackend) {
 fn windows_matching_is_case_insensitive_and_requires_vc_runtime() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let config = setup(&root);
+    let config = setup(&root, Target::WinX64);
     let old = root.join("input/b-dependency.dll");
     let intermediate = root.join("input/temporary.dll");
     fs::rename(&old, &intermediate).unwrap();
@@ -217,12 +261,18 @@ fn with_delay_import(path: &Path) {
 
 #[test]
 fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
+    for target in TARGETS {
+        delay_imports_are_required_and_fitting_edits_preserve_symbols_for(target);
+    }
+}
+
+fn delay_imports_are_required_and_fitting_edits_preserve_symbols_for(target: Target) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, target);
     let a = root.join("input/a.dll");
     with_delay_import(&a);
-    let before = LiefBackend.inspect(&a, Target::WinX64).unwrap();
+    let before = LiefBackend.inspect(&a, target).unwrap();
     let delayed = before
         .imports
         .iter()
@@ -235,7 +285,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
     let long = plan(&config).unwrap();
     apply(&long).unwrap();
     let output = LiefBackend
-        .inspect(&config.output.join("a.dll"), Target::WinX64)
+        .inspect(&config.output.join("a.dll"), target)
         .unwrap();
     let renamed = output
         .imports
@@ -266,7 +316,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
     let bundle = plan(&config).unwrap();
     apply(&bundle).unwrap();
     let output = LiefBackend
-        .inspect(&config.output.join("a.dll"), Target::WinX64)
+        .inspect(&config.output.join("a.dll"), target)
         .unwrap();
     let after = output
         .imports
@@ -281,10 +331,16 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols() {
 
 #[test]
 fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
+    for target in TARGETS {
+        vc_runtime_is_resolved_from_explicit_redist_and_kept_for(target);
+    }
+}
+
+fn vc_runtime_is_resolved_from_explicit_redist_and_kept_for(target: Target) {
     use libferry::model::{Edits, ImportKind, ImportRename};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, target);
     let redist = root.join("redist");
     fs::create_dir(&redist).unwrap();
     let a = root.join("input/a.dll");
@@ -296,7 +352,7 @@ fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
     LiefBackend
         .edit(
             &vc,
-            Target::WinX64,
+            target,
             &Edits {
                 self_identity: Some("vcruntime140.dll".into()),
                 pe_backend: Some(PeEditBackend::InPlace),
@@ -307,7 +363,7 @@ fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
     LiefBackend
         .edit(
             &a,
-            Target::WinX64,
+            target,
             &Edits {
                 imports: vec![ImportRename {
                     old_name: "b-dependency.dll".into(),
@@ -518,9 +574,15 @@ fn assert_only_long_name_edits(
 
 #[test]
 fn long_delay_name_uses_padding_and_refuses_when_no_direct_space_remains() {
+    for target in TARGETS {
+        long_delay_name_uses_padding_and_refuses_when_no_direct_space_remains_for(target);
+    }
+}
+
+fn long_delay_name_uses_padding_and_refuses_when_no_direct_space_remains_for(target: Target) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, target);
     let source = root.join("input/a.dll");
     with_delay_import(&source);
     block_section_header(&source, false);
@@ -557,7 +619,7 @@ fn overlay_stays_at_original_offset_and_blocks_new_section() {
     use std::io::Write;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, Target::WinX64);
     let source = root.join("input/a.dll");
     fs::OpenOptions::new()
         .append(true)
@@ -619,11 +681,14 @@ fn overlay_stays_at_original_offset_and_blocks_new_section() {
     );
 }
 
-fn forwarder_setup(root: &Path) -> Config {
-    let config = setup(root);
+fn forwarder_setup(root: &Path, target: Target) -> Config {
+    let config = setup(root, target);
+    let fixture = match target {
+        Target::WinArm64 => "win-arm64-forwarder",
+        _ => "win-forwarder",
+    };
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/binaries/win-forwarder/b-dependency.dll"),
+        fixtures(fixture).join("b-dependency.dll"),
         root.join("input/b-dependency.dll"),
     )
     .unwrap();
@@ -654,9 +719,15 @@ fn forwarder_strings(path: &Path) -> Vec<String> {
 
 #[test]
 fn forwarder_only_dependencies_are_required_by_plan_and_check() {
+    for target in TARGETS {
+        forwarder_only_dependencies_are_required_by_plan_and_check_for(target);
+    }
+}
+
+fn forwarder_only_dependencies_are_required_by_plan_and_check_for(target: Target) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let config = forwarder_setup(&root);
+    let config = forwarder_setup(&root, target);
     let bundle = plan(&config).unwrap();
     assert_eq!(bundle.files.len(), 3);
     apply(&bundle).unwrap();
@@ -674,10 +745,16 @@ fn forwarder_only_dependencies_are_required_by_plan_and_check() {
 
 #[test]
 fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
+    for target in TARGETS {
+        forwarders_follow_renamed_dlls_in_place_and_in_new_storage_for(target);
+    }
+}
+
+fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage_for(target: Target) {
     for (suffix, padding) in [(None, false), (Some("-test"), false), (Some("-test"), true)] {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let mut config = forwarder_setup(&root);
+        let mut config = forwarder_setup(&root, target);
         let source = root.join("input/b-dependency.dll");
         let original = forwarder_strings(&source);
         assert!(original.contains(&"c-dependency.fixture_c".to_owned()));
@@ -685,7 +762,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
         if padding {
             block_section_header(&source, false);
         }
-        let (target, forwarder) = if let Some(suffix) = suffix {
+        let (module, forwarder) = if let Some(suffix) = suffix {
             config.rename.mode = RenameMode::Suffix;
             config.rename.suffix = Some(suffix.into());
             ("c-dependency-test", "b-dependency-test.dll")
@@ -715,23 +792,20 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
         let actual = forwarder_strings(&config.output.join(forwarder));
         let expected: Vec<_> = original
             .iter()
-            .map(|s| s.replace("c-dependency.", &format!("{target}.")))
+            .map(|s| s.replace("c-dependency.", &format!("{module}.")))
             .collect();
         let mut expected = expected;
         expected.sort();
         assert_eq!(actual, expected);
         assert!(check(&config).unwrap().success());
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        {
+        if loads_natively(target) {
             // A imports B's fixture_b, forwarded to C's fixture_c (40).
             // A adds one. Named and ordinal forwarding must load the moved DLL.
-            let result = std::process::Command::new("python")
-                .arg("-c")
-                .arg("import ctypes,sys; a=ctypes.WinDLL(sys.argv[1],winmode=0x1100); b=ctypes.WinDLL(sys.argv[2],winmode=0x1100); assert a.fixture_a()==41; assert b.fixture_by_ordinal()==40")
-                .arg(config.output.join("a.dll"))
-                .arg(config.output.join(forwarder))
-                .current_dir(&root).status().unwrap();
-            assert!(result.success());
+            load(
+                &root,
+                &[&config.output.join("a.dll"), &config.output.join(forwarder)],
+                "assert a.fixture_a()==41; assert b.fixture_by_ordinal()==40",
+            );
         }
         // Restore the old forwarder strings without restoring the target name.
         let old_output = config.output.join(forwarder);
@@ -741,7 +815,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
             LiefBackend
                 .edit(
                     &old_output,
-                    Target::WinX64,
+                    target,
                     &Edits {
                         self_identity: Some(forwarder.to_owned()),
                         pe_backend: Some(if padding {
@@ -769,7 +843,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage() {
 fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let mut config = setup(&root);
+    let mut config = setup(&root, Target::WinX64);
     let source = root.join("input/vendor.dll");
     fs::rename(root.join("input/c-dependency.dll"), &source).unwrap();
     let original = fs::read(&source).unwrap();
@@ -795,7 +869,7 @@ fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
     use libferry::model::{Edits, ImportKind, ImportRename};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let config = setup(&root);
+    let config = setup(&root, Target::WinX64);
     let b = root.join("input/b-dependency.dll");
     fs::rename(
         root.join("input/c-dependency.dll"),
@@ -826,4 +900,128 @@ fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
     );
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success());
+}
+
+// Give a fixture a load configuration, optionally with the pointer that marks
+// hybrid (ARM64EC or ARM64X) images. For static tests only.
+fn with_load_config(path: &Path, hybrid: bool) {
+    let mut bytes = fs::read(path).unwrap();
+    let (_, opt, table, count) = header_offsets(&bytes);
+    let header = (0..count)
+        .map(|i| table + i * 40)
+        .find(|&at| bytes[at..at + 8] == *b".buildid")
+        .unwrap();
+    let rva = u32_at(&bytes, header + 12);
+    let raw = u32_at(&bytes, header + 20) as usize;
+    let (at, size) = (0x40, 0x140); // the size that current MSVC linkers write
+    assert!(u32_at(&bytes, header + 8) <= at);
+    assert!(at + size <= u32_at(&bytes, header + 16));
+    let mut put = |offset: usize, value: u32| {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(header + 8, at + size);
+    put(opt + 112 + 10 * 8, rva + at);
+    put(opt + 112 + 10 * 8 + 4, size);
+    let config = raw + at as usize;
+    put(config, size);
+    if hybrid {
+        let base = lief::pe::Binary::parse(path)
+            .unwrap()
+            .optional_header()
+            .imagebase();
+        let metadata = base + u64::from(rva);
+        put(config + 0xc8, metadata as u32);
+        put(config + 0xcc, (metadata >> 32) as u32);
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn files_for_the_other_windows_architecture_are_rejected() {
+    for (target, other) in [
+        (Target::WinX64, Target::WinArm64),
+        (Target::WinArm64, Target::WinX64),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root, target);
+        apply(&plan(&config).unwrap()).unwrap();
+        // The importer matches the target, but a dependency does not.
+        let dependency = fixtures(&other.to_string()).join("c-dependency.dll");
+        for directory in ["input", "bundle"] {
+            fs::copy(&dependency, root.join(directory).join("c-dependency.dll")).unwrap();
+        }
+        let refusal = "incompatible PE architecture";
+        let report = check(&config).unwrap();
+        assert!(!report.success());
+        assert!(
+            report.findings.iter().any(|f| f.message.contains(refusal)),
+            "{target}: {report:?}"
+        );
+        config.output = root.join("other");
+        let error = plan(&config).unwrap_err().to_string();
+        assert!(error.contains(refusal), "{target}: {error}");
+    }
+}
+
+#[test]
+fn arm64x_files_are_copied_unchanged_but_never_edited() {
+    let target = Target::WinArm64;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = setup(&root, target);
+    let source = root.join("input/b-dependency.dll");
+    with_load_config(&source, true);
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files.len(), 3);
+    apply(&bundle).unwrap();
+    assert_eq!(
+        fs::read(&source).unwrap(),
+        fs::read(config.output.join("b-dependency.dll")).unwrap()
+    );
+    assert!(check(&config).unwrap().success());
+
+    // Renaming the file edits its own name; renaming its dependency edits an import.
+    config.output = root.join("renamed");
+    config.rename.mode = RenameMode::Suffix;
+    config.rename.suffix = Some("-test".into());
+    for keep in ["c-dependency.dll", "b-dependency.dll"] {
+        config.rename.keep = vec![keep.into()];
+        let error = plan(&config).unwrap_err();
+        assert!(error.to_string().contains("ARM64X"), "{error}");
+        assert_eq!(error.0.binary.as_deref(), Some(source.as_path()));
+        assert!(!config.output.exists());
+    }
+    config.rename.keep = vec!["b-*".into(), "c-*".into()];
+    apply(&plan(&config).unwrap()).unwrap();
+}
+
+#[test]
+fn arm64ec_files_are_refused_by_both_windows_targets() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let config = setup(&root, Target::WinX64);
+    let source = root.join("input/b-dependency.dll");
+    with_load_config(&source, true);
+    let error = plan(&config).unwrap_err().to_string();
+    assert!(error.contains("ARM64EC"), "{error}");
+    let error = LiefBackend
+        .inspect(&source, Target::WinArm64)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("ARM64EC"), "{error}");
+}
+
+#[test]
+fn a_load_configuration_without_hybrid_metadata_can_be_edited() {
+    for target in TARGETS {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root, target);
+        with_load_config(&root.join("input/b-dependency.dll"), false);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        apply(&plan(&config).unwrap()).unwrap();
+        assert!(check(&config).unwrap().success());
+    }
 }

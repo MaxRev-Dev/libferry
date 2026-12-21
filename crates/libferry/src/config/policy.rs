@@ -195,7 +195,12 @@ struct ForeignPolicyData {
 
 fn foreign_policy(target: Target) -> Result<ForeignPolicyData> {
     let text = match target.os() {
-        crate::model::TargetOs::Windows => include_str!("../../data/policies/windows.toml"),
+        crate::model::TargetOs::Windows => match target.architecture() {
+            crate::model::Architecture::X64 => include_str!("../../data/policies/windows.toml"),
+            crate::model::Architecture::Arm64 => {
+                include_str!("../../data/policies/windows-arm64.toml")
+            }
+        },
         crate::model::TargetOs::Macos => include_str!("../../data/policies/macos.toml"),
         _ => return Err(Error::new("not a foreign policy")),
     };
@@ -243,6 +248,8 @@ pub(super) fn policy_rules(target: Target, ids: &[String]) -> Result<Vec<PolicyR
         .collect())
 }
 
+/// Whether the name is a Visual C++ runtime DLL. The patterns are the same for
+/// every Windows target.
 pub(crate) fn vc_runtime(name: &str) -> Result<bool> {
     static KEEP: std::sync::OnceLock<Result<Vec<String>>> = std::sync::OnceLock::new();
     let patterns = KEEP.get_or_init(|| foreign_policy(Target::WinX64).map(|p| p.keep));
@@ -254,14 +261,15 @@ pub(crate) fn vc_runtime(name: &str) -> Result<bool> {
 }
 
 pub(super) fn target_glob(target: Target, pattern: &str, name: &str) -> bool {
+    let windows = target.os() == crate::model::TargetOs::Windows;
     if !pattern.contains(['*', '?']) {
-        return if target == Target::WinX64 {
+        return if windows {
             pattern.eq_ignore_ascii_case(name)
         } else {
             pattern == name
         };
     }
-    if target == Target::WinX64 {
+    if windows {
         glob_matches(&pattern.to_ascii_lowercase(), &name.to_ascii_lowercase())
     } else {
         glob_matches(pattern, name)
@@ -424,6 +432,15 @@ mod version_tests {
             signature: SignatureState::NotApplicable,
             signature_error: None,
         }
+    }
+
+    #[test]
+    fn windows_targets_keep_the_same_runtime_names() {
+        use super::{Target, foreign_policy};
+        assert_eq!(
+            foreign_policy(Target::WinX64).unwrap().keep,
+            foreign_policy(Target::WinArm64).unwrap().keep
+        );
     }
 
     #[test]

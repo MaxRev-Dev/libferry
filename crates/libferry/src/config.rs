@@ -11,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Error, FileRole, Result, SchemaVersion, Target, require_absolute, safe_component,
+    Error, FileRole, Result, SchemaVersion, Target, TargetOs, require_absolute, safe_component,
     validate_relative_path,
 };
 
@@ -215,7 +215,7 @@ pub enum MachoIdentityStyle {
 /// Bundle directories per file role.
 ///
 /// Paths are relative to the output root and use `/`. `.` means the root. For
-/// `win-x64` the library, executable and plugin directories must be the same.
+/// Windows targets the library, executable and plugin directories must be the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
@@ -433,7 +433,7 @@ impl Config {
             .get(&target)
             .ok_or_else(|| Error::new(format!("preset does not support {target}")))?;
         let mut policy = Policy::default();
-        if target.os() == crate::model::TargetOs::Linux {
+        if target.os() == TargetOs::Linux {
             policy.glibc_floor = linux_policy()?.glibc_floor;
         }
         policy.apply(selected.policy.clone());
@@ -522,7 +522,7 @@ impl Config {
         ] {
             validate_relative_path(path, true)?;
         }
-        if self.target == Target::WinX64
+        if self.target.os() == TargetOs::Windows
             && (self.layout.library_dir != self.layout.executable_dir
                 || self.layout.library_dir != self.layout.plugin_dir)
         {
@@ -557,7 +557,8 @@ impl Config {
                 )));
             }
         }
-        let normalize_name = |s: &str| crate::model::case_key(s, self.target == Target::WinX64);
+        let normalize_name =
+            |s: &str| crate::model::case_key(s, self.target.os() == TargetOs::Windows);
         let excluded: BTreeSet<_> = self
             .policy
             .exclude
@@ -626,7 +627,7 @@ impl Config {
     /// # Ok::<(), libferry::Error>(())
     /// ```
     pub fn map_target_path(&self, path: &str) -> Result<Option<PathBuf>> {
-        let windows = self.target == Target::WinX64;
+        let windows = self.target.os() == TargetOs::Windows;
         // Compare target components before validating the path: build-only
         // lookup paths outside all mappings are never used.
         let path = if windows {
@@ -666,7 +667,7 @@ impl Config {
 }
 
 fn normalize_absolute_target(path: &str, target: Target) -> Result<String> {
-    let windows = target == Target::WinX64;
+    let windows = target.os() == TargetOs::Windows;
     let normalized = if windows {
         path.replace('\\', "/")
     } else {

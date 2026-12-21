@@ -61,11 +61,12 @@ fn nuget_and_jni_literal_paths_for_every_rid() {
         Target::OsxX64,
         Target::OsxArm64,
         Target::WinX64,
+        Target::WinArm64,
     ] {
         let seed = match target {
             Target::LinuxX64 | Target::LinuxArm64 => "liba.so",
             Target::OsxX64 | Target::OsxArm64 => "liba.dylib",
-            Target::WinX64 => "a.dll",
+            Target::WinX64 | Target::WinArm64 => "a.dll",
         };
         for name in ["nuget", "jni"] {
             let temp = tempfile::tempdir().unwrap();
@@ -324,6 +325,8 @@ fn extra_conflicts_stale_data_and_unsupported_layouts_are_rejected() {
     for (name, target) in [
         ("appdir", Target::OsxArm64),
         ("macos-app", Target::LinuxArm64),
+        ("appdir", Target::WinArm64),
+        ("macos-app", Target::WinArm64),
     ] {
         assert!(
             Config::merge(

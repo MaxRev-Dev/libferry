@@ -44,3 +44,11 @@ plugin_dir = "."
 data_dir = "."
 [targets.win-x64.policy]
 ids = ["windows"]
+
+[targets.win-arm64.layout]
+library_dir = "."
+executable_dir = "."
+plugin_dir = "."
+data_dir = "."
+[targets.win-arm64.policy]
+ids = ["windows"]

@@ -51,11 +51,13 @@
 //!
 //! # Limits
 //!
-//! - Targets are `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` and
-//!   `win-x64`. Linux means glibc.
+//! - Targets are `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64`
+//!   and `win-arm64`. Linux means glibc. `win-arm64` has not been run on real
+//!   Windows ARM hardware yet.
 //! - Analysis is static. Libraries loaded by name at run time must be listed as
 //!   seeds or plugin extras.
-//! - PE native files must share one directory. Managed PE files are rejected.
+//! - PE native files must share one directory. Managed and ARM64EC files are
+//!   rejected. ARM64X files are copied but not edited.
 //! - ELF `$LIB` and `$PLATFORM` lookup paths are not supported.
 //! - Fat Mach-O inputs are reduced to the target architecture.
 //! - Signing is ad-hoc Mach-O only. There is no Developer ID signing,

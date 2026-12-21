@@ -439,3 +439,38 @@ fn stale_plan_apply_exits_one_without_output() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("stale source"));
     assert!(!output.exists());
 }
+
+#[test]
+fn win_arm64_plan_apply_and_check_report_pe_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/win-arm64")
+        .canonicalize()
+        .unwrap();
+    let (bundle, plan) = (root.join("bundle"), root.join("plan.json"));
+    let result = invoke(&[
+        "plan",
+        "--target",
+        "win-arm64",
+        "--seed",
+        s(&fixture.join("a.dll")),
+        "--search-root",
+        s(&fixture),
+        "--suffix=-test",
+        "--output",
+        s(&bundle),
+        "--plan-file",
+        s(&plan),
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("Planned 3 files for win-arm64"), "{stdout}");
+    assert!(stdout.contains("PE edits: 0 unchanged"), "{stdout}");
+    success(&["apply", "--plan-file", s(&plan)]);
+    success(&["check", "--target", "win-arm64", "--output", s(&bundle)]);
+    let result = invoke(&["check", "--target", "win-x64", "--output", s(&bundle)]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let help = invoke(&["plan", "--help"]);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("win-arm64"));
+}
