@@ -1,30 +1,47 @@
 # libferry
 
-libferry stages a relocatable native library or executable dependency closure.
-Use it as a Rust library or CLI for bindings (NuGet, JNI/Maven, etc.) and
-applications. It reads binary metadata without executing inputs, resolves
-against explicit target roots, and can rename internal libraries to avoid
-in-process collisions. It verifies rewritten binaries and ad-hoc signs Mach-O
-on every supported host.
+[![CI](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MaxRev-Dev/libferry/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-orange)](Cargo.toml)
+[![Targets](https://img.shields.io/badge/targets-linux--x64%20%7C%20linux--arm64%20%7C%20osx--x64%20%7C%20osx--arm64%20%7C%20win--x64-lightgrey)](#targets-and-presets)
+
+libferry copies a native program or library, together with the shared libraries
+it needs, into one folder that you can move elsewhere. That set of files is
+called a bundle. libferry is both a Rust library and a command-line tool, and it
+handles Linux (ELF), Windows (PE) and macOS (Mach-O) binaries.
+
+## Why
+
+Shipping native code inside a package (NuGet, jar, app bundle) usually takes a
+different script for each operating system. libferry does the same three steps
+everywhere:
+
+1. `plan` reads the binaries and writes down what it would copy and change.
+2. `apply` carries out that plan in a new folder.
+3. `check` verifies a finished folder.
+
+It never runs the input binaries and never edits your source files. It can also
+rename bundled libraries so they do not clash with libraries that the host
+process has already loaded.
 
 ## Install
 
-Install Rust via [rustup](https://rustup.rs/); the pinned toolchain in
-`rust-toolchain.toml` is selected automatically. From this source checkout:
+Nothing is published yet, so build from source. Install Rust with
+[rustup](https://rustup.rs/), then run this in a checkout. The Rust version
+pinned in `rust-toolchain.toml` is selected for you.
 
 ```sh
 cargo install --locked --path crates/libferry-cli
 ```
 
-LIEF's build downloads its precompiled static library; libferry
-does **not** require a native loader or signing tool for staging. The CLI
-itself still links host runtime libraries.
-
-Release archives are named `libferry-RID.tar.gz`, with separate SHA-256 checksums and license notices.
+The build downloads a precompiled copy of
+[LIEF](https://github.com/lief-project/LIEF), the library that reads and edits
+binaries.
 
 ## 30-second example
 
-From the checkout, using a committed trusted fixture:
+Run from the checkout. It uses small test binaries stored in the repository, so
+it works on any supported system.
 
 ```sh
 FIXTURE="$PWD/crates/libferry/tests/fixtures/binaries/linux-arm64"
@@ -37,47 +54,56 @@ mv "$WORK/bundle" "$WORK/relocated"
 libferry check --target linux-arm64 --output "$WORK/relocated"
 ```
 
-Inspect the JSON plan before applying. Apply refuses changed sources and
-existing outputs; check works on a moved bundle without the plan or input
-roots. Sources are never edited.
+A seed is a file you want in the bundle. A search root is a folder where
+libferry looks for the libraries the seed needs. Read `plan.json` before you
+apply it.
 
 ## Targets and presets
 
-Each supported host can stage any of these targets:
+Any supported system can build a bundle for any of these targets. The names are
+.NET runtime identifiers (RIDs).
 
-| Format | Runtime identifiers | ABI |
+| Format | Targets | Notes |
 |---|---|---|
-| ELF | `linux-x64`, `linux-arm64` | glibc (default minimum 2.35) |
+| ELF | `linux-x64`, `linux-arm64` | glibc only, default minimum version 2.35 |
 | Mach-O | `osx-x64`, `osx-arm64` | macOS |
-| PE | `win-x64` | Windows 10+ x64 |
+| PE | `win-x64` | Windows 10 or later |
 
-| Preset | Layout | Rename default |
+A preset decides where files go inside the bundle.
+
+| Preset | Layout | Renaming by default |
 |---|---|---|
-| `flat` | All native files at root | none |
+| `flat` (default) | All files at the top | none |
 | `nuget` | `runtimes/RID/native` | none |
 | `jni` | `natives/RID` | hash |
-| `macos-app` | `Contents/MacOS`, Frameworks, PlugIns, Resources | none |
-| `appdir` | `usr/bin`, `usr/lib`, `usr/share` | none |
+| `macos-app` (macOS only) | `Contents/MacOS`, `Frameworks`, `PlugIns`, `Resources` | none |
+| `appdir` (Linux only) | `usr/bin`, `usr/lib`, `usr/share` | none |
 
-Choose a preset with `--preset NAME` on plan and check, or supply a custom
-TOML preset. Explicit extra mappings support native plugins and data files.
-The app presets support only their corresponding OS; all other presets
-support the five RIDs.
+## Documentation
 
-The Rust crate exposes `plan(&Config)`, `apply(&Plan)` and `check(&Config)`,
-with typed errors and structured reports. See [usage](docs/usage.md) for
-library integration, config examples, and validation, and
-[policies](docs/policies.md) for system-library assumptions.
+- [Command line](docs/cli.md)
+- [Configuration files and presets](docs/configuration.md)
+- [Using the Rust library](docs/library.md)
+- [Limits](docs/limits.md)
+- [System library policies](docs/policies.md)
+- [gdal.netcore mapping (draft)](docs/integrations/gdal-netcore.md)
+- [Roadmap](docs/roadmap.md), [changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md)
 
-## Limits
+## Main limits
 
-Only native ELF, PE and Mach-O are supported. Fat Mach-O inputs become a
-single selected architecture. PE native files must share one loading
-directory; signed PE edits require explicit signature-loss consent.
-Names assembled dynamically via runtime loader calls require explicit seeds.
-Unsupported loader contexts or edits fail rather than guess. libferry does
-not build nupkg/jar/AppImage archives, notarize, perform Developer-ID or
-Authenticode signing, or seal an entire .app.
+- Only ELF, PE and Mach-O files are processed. Linux means glibc, not musl.
+- Libraries that a program loads by a name built at run time cannot be found.
+  List them as seeds or plugins.
+- On Windows, all native files must sit in one folder.
+- Editing a signed file removes or replaces its signature, and needs your
+  consent. libferry does not do Developer ID or Authenticode signing, or
+  notarization.
+- libferry makes folders, not `.nupkg`, `.jar` or AppImage files.
 
-Licensed MIT OR Apache-2.0; see [MIT](LICENSE-MIT),
-[Apache-2.0](LICENSE-APACHE) and [third-party notices](THIRD-PARTY-NOTICES.md).
+See [limits](docs/limits.md) for the details.
+
+## License
+
+MIT OR Apache-2.0, at your choice. See [LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE) and
+[third-party notices](THIRD-PARTY-NOTICES.md).

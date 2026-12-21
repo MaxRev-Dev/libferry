@@ -1,0 +1,58 @@
+# Limits
+
+## All targets
+
+- Only ELF (Linux), PE (Windows) and Mach-O (macOS) files are processed.
+- Names that a program builds at run time cannot be discovered. List those
+  libraries as seeds or plugin extras.
+- `check` reads files. It does not prove that the bundle loads or runs; test
+  that separately with binaries you trust.
+- Name clashes are judged by the target's rules: Windows and macOS names ignore
+  case, Linux names do not. The file system you build on must be able to hold the
+  names.
+- Publishing the bundle never replaces an existing folder on Linux and macOS. On
+  Windows the check and the rename are two steps, so do not create the same
+  output from two processes at once.
+- libferry turns off LIEF's own logging. Problems are reported through libferry
+  diagnostics, and every edited file is read again to verify it.
+- libferry does not build `.nupkg`, `.jar` or AppImage files.
+
+## Linux (ELF)
+
+- glibc only, with a default minimum of 2.35. Host libraries are not consulted.
+- Build-time paths are resolved through `path_mappings`. `$ORIGIN` is understood;
+  values for `$LIB` and `$PLATFORM` are not guessed.
+- Requiring newer GLIBCXX or CXXABI versions than the policy expects produces a
+  warning. Compatibility of GCC and other runtimes is your responsibility. See
+  [policies](policies.md).
+
+## Windows (PE)
+
+- All native files share one folder.
+- Visual C++ runtime DLLs come from folders you name. Only imported DLLs are
+  copied.
+- Forwarded exports count as required dependencies. Put the target DLL in a
+  search root.
+- Longer names are written into a new read-only `.dllname` section or unused
+  space; rebuilding the file with LIEF is the last resort. Long delay imports and
+  forwarders cannot use a rebuild.
+- Editing is not supported for bound import tables, old-style delay imports,
+  managed (.NET) files, imports by path or non-ASCII names.
+- Editing a signed file needs `--allow-pe-signature-loss`. Unchanged signed files
+  are copied byte for byte. There is no re-signing.
+
+## macOS (Mach-O)
+
+- A file with several architectures (a "fat" file) is reduced to the target's.
+- `@executable_path` from a library seed needs `executable_context`. Absolute
+  build paths need `path_mappings`.
+- References use `@loader_path` by default, or `@rpath` with
+  `macho_identity_style = "rpath"`.
+- Missing weak (optional) imports produce warnings.
+- Edits need free space in the file header. Link with
+  `-Wl,-headerpad,0x1000` if necessary.
+- Changed, unsigned or wrongly signed files get an ad-hoc signature (one with no
+  developer identity). libferry does this itself, on any system. Replacing a real
+  signature or entitlements needs `--allow-macho-signature-loss`.
+- Signature checks do not cover Developer ID trust, notarization or sealing of a
+  whole `.app`.
