@@ -139,12 +139,22 @@ fn windows_system_libraries_follow_the_target_architecture() {
         ("windows:difxapi.dll", true, true, false),
         ("windows:wmvcore.dll", false, true, false),
         ("windows:aadauthhelper.dll", false, false, true),
+        // Windows components, although the Visual C++ name patterns match them.
+        ("windows:mfcaptureengine.dll", false, false, true),
+        ("windows:mfcore.dll", false, false, true),
+        ("windows:msvcp110_win.dll", false, false, true),
     ] {
         assert_eq!(x64.contains(&(id.into(), hard)), on_x64, "win-x64 {id}");
         assert_eq!(
             arm64.contains(&(id.into(), hard)),
             on_arm64,
             "win-arm64 {id}"
+        );
+    }
+    for name in ["mfc42.dll", "mfc42u.dll", "mfcsubs.dll", "msvcp60.dll"] {
+        assert!(
+            arm64.contains(&(format!("windows:{name}"), false)),
+            "{name}"
         );
     }
     let hard = |rules: &BTreeSet<(String, bool)>| {

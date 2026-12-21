@@ -53,11 +53,13 @@ SHA-256 `e43d93da16aa3b61ef0969fff2130b135984859a05664fbce423ad126688c5d3`).
 
 [`windows-arm64.toml`](../crates/libferry/data/policies/windows-arm64.toml) comes
 from the same delvewheel file as the x64 rules, but from its `ignore_names_arm64`
-list: the Arm64 DLL and DRV files in System32 of Windows 10 and 11. The same steps
-that turn `ignore_names_x64` into the x64 rules give 2728 soft names. The hard
-rules and the kept Visual C++ names are the same too, except that `difxapi.dll` is
-left out because the Arm64 list does not have it. The policy ID is `windows` for
-both; the target selects the data.
+list: the Arm64 DLL and DRV files in System32 of Windows 10 and 11. The hard rules
+and the kept Visual C++ patterns are the x64 ones, except that `difxapi.dll` is
+left out because the Arm64 list does not have it. Every other name in the list is
+a soft rule, 2735 in total. Unlike in the x64 rules, this includes seven Windows
+files whose names match the Visual C++ patterns: `mfc42.dll`, `mfc42u.dll`,
+`mfcaptureengine.dll`, `mfcore.dll`, `mfcsubs.dll`, `msvcp110_win.dll` and
+`msvcp60.dll`. The policy ID is `windows` for both; the target selects the data.
 
 ## macos (schema 1)
 

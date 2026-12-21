@@ -1026,6 +1026,62 @@ fn a_load_configuration_without_hybrid_metadata_can_be_edited() {
     }
 }
 
+// The copies of the system DLL have another case than the import, and one is in
+// the folder that Visual C++ runtime names are looked up in first.
+#[test]
+fn system_dlls_are_left_out_with_a_warning_about_local_copies() {
+    use libferry::model::{Edits, ImportKind, ImportRename};
+    for (target, name) in [
+        (Target::WinX64, "d3d11.dll"),
+        (Target::WinArm64, "d3d11.dll"),
+        (Target::WinArm64, "mfcore.dll"),
+        (Target::WinArm64, "msvcp110_win.dll"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root, target);
+        LiefBackend
+            .edit(
+                &root.join("input/b-dependency.dll"),
+                target,
+                &Edits {
+                    imports: vec![ImportRename {
+                        old_name: "c-dependency.dll".into(),
+                        new_name: name.into(),
+                        kind: ImportKind::Normal,
+                    }],
+                    pe_backend: Some(PeEditBackend::InPlace),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let copy = name.to_ascii_uppercase();
+        let redist = root.join("redist");
+        fs::create_dir(&redist).unwrap();
+        for directory in [&root.join("input"), &redist] {
+            fs::copy(
+                fixtures(&target.to_string()).join("c-dependency.dll"),
+                directory.join(&copy),
+            )
+            .unwrap();
+        }
+        config.redist_roots.push(redist);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 2, "{target} {name}");
+        assert!(
+            bundle.warnings.iter().any(|w| {
+                w.message.contains(&copy) && w.message.contains(&format!("windows:{name}"))
+            }),
+            "{target} {name}: {:?}",
+            bundle.warnings
+        );
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success());
+    }
+}
+
 #[test]
 fn files_with_an_unreadable_load_configuration_are_copied_but_not_edited() {
     // Directory address relative to `.buildid`, directory size, section size.
