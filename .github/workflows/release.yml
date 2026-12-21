@@ -49,6 +49,9 @@ jobs:
           - runner: windows-2022
             rid: win-x64
             executable: libferry.exe
+          - runner: windows-11-arm
+            rid: win-arm64
+            executable: libferry.exe
     name: CLI ${{ matrix.rid }}
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -117,11 +120,11 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify the five archives
+      - name: Verify the six archives
         working-directory: dist
         run: |
           archives=(libferry-*.tar.gz)
-          test "${#archives[@]}" -eq 5
+          test "${#archives[@]}" -eq 6
           sha256sum --check libferry-*.tar.gz.sha256
       - name: Create draft
         env:

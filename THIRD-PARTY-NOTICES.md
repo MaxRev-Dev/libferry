@@ -20,7 +20,7 @@ the [versioned crate archive](https://crates.io/api/v1/crates/apple-codesign/0.2
 The MPL-2.0 text, other Rust dependency notices (including bundled native
 AWS-LC and ring notices) and versioned source archive locations are in
 [RUST-DEPENDENCIES.txt](licenses/RUST-DEPENDENCIES.txt), compiled from
-the locked normal dependencies across the five supported release hosts.
+the locked normal dependencies across the six supported release hosts.
 Dependency licenses are unchanged by libferry's dual license.
 
 ## Vendored policy data
