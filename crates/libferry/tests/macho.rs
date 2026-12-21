@@ -463,3 +463,116 @@ fn replacing_non_adhoc_signature_requires_consent() {
             .contains("Mach-O signature replacement lacks consent")
     );
 }
+
+/// Name and target of every indirect (`N_INDR`) symbol, and the file offset of
+/// the `n_value` field that locates the target in the string table.
+fn indirect_symbols(path: &Path, target: Target) -> Vec<(String, String, usize)> {
+    use lief::macho::header::CpuType;
+    let cpu = match target {
+        Target::OsxX64 => CpuType::X86_64,
+        _ => CpuType::ARM64,
+    };
+    let bytes = fs::read(path).unwrap();
+    let fat = lief::macho::FatBinary::parse(path).unwrap();
+    let binary = fat.iter().find(|b| b.header().cpu_type() == cpu).unwrap();
+    let table = binary.symbol_command().unwrap();
+    let base = binary.fat_offset() as usize;
+    let strings = &bytes[base + table.strings_offset() as usize..][..table.strings_size() as usize];
+    let string = |offset: usize| {
+        let string = &strings[offset..];
+        let end = string.iter().position(|b| *b == 0).unwrap();
+        String::from_utf8(string[..end].to_vec()).unwrap()
+    };
+    (0..table.numberof_symbols() as usize)
+        .map(|index| base + table.symbol_offset() as usize + 16 * index)
+        .filter(|at| bytes[at + 4] & 0xee == 0x0a)
+        .map(|at| {
+            let name = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+            let value = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+            (string(name as usize), string(value as usize), at + 8)
+        })
+        .collect()
+}
+
+#[test]
+fn rewriting_preserves_indirect_symbol_targets() {
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-reexport");
+    for target in [Target::OsxArm64, Target::OsxX64] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        // Bundle from the fat fixture, then from the resulting thin files.
+        let mut input = fixtures.clone();
+        for output in ["from-fat", "from-thin"] {
+            let mut config = Config::merge(
+                &Preset::flat().unwrap(),
+                None,
+                ConfigPatch {
+                    target: Some(target),
+                    output: Some(root.join(output)),
+                    search_roots: Some(vec![input.clone()]),
+                    seeds: Some(vec![Seed {
+                        path: input.join("libreexport.dylib"),
+                        role: None,
+                        destination: None,
+                    }]),
+                    ..Default::default()
+                },
+                &root,
+            )
+            .unwrap();
+            config.rename.mode = RenameMode::Suffix;
+            config.rename.suffix = Some("-test".into());
+            apply(&plan(&config).unwrap()).unwrap();
+            assert!(check(&config).unwrap().success());
+            // Read the published file, after signing.
+            let symbols: Vec<_> =
+                indirect_symbols(&config.output.join("libreexport.dylib"), target)
+                    .into_iter()
+                    .map(|(name, target, _)| (name, target))
+                    .collect();
+            assert_eq!(
+                symbols,
+                [
+                    ("_alias_function".into(), "_target_function".into()),
+                    ("_target_function".into(), "_target_function".into()),
+                ],
+                "{target} {output}"
+            );
+            input = config.output;
+        }
+    }
+}
+
+#[test]
+fn indirect_symbol_target_missing_after_rewrite_is_rejected() {
+    use libferry::model::Edits;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/binaries/osx-reexport/libreexport.dylib");
+    for target in [Target::OsxArm64, Target::OsxX64] {
+        // The first string is a space that no symbol uses as its name, so the
+        // rebuilt string table omits it. The second offset is out of range.
+        for (value, expected) in [
+            (0u64, "indirect symbol \"_alias_function\" target \" \""),
+            (u64::MAX, "invalid Mach-O symbol table"),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("libreexport.dylib");
+            fs::copy(&fixture, &path).unwrap();
+            let (_, _, at) = indirect_symbols(&path, target).swap_remove(0);
+            let mut bytes = fs::read(&path).unwrap();
+            bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            fs::write(&path, bytes).unwrap();
+            let edits = Edits {
+                self_identity: Some("@rpath/renamed.dylib".into()),
+                select_slice: Some(target.architecture()),
+                ..Default::default()
+            };
+            let error = LiefBackend
+                .edit(&path, target, &edits)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+}

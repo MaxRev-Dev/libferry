@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Regenerate the tiny trusted fixture binaries (Zig 0.15.2 and macOS lipo).
+# Regenerate the tiny trusted fixture binaries (Zig 0.15.2, macOS lipo and,
+# for osx-reexport only, Apple clang 21).
 set -euo pipefail
 cd "$(dirname "$0")"
 fixtures="$PWD"
@@ -67,12 +68,30 @@ build_forwarder() {
     rm -f "$out/forward.lib"
 }
 
+# Zig's linker cannot re-export single symbols. Apple's linker writes an
+# N_INDR symbol for a re-exported name and for an alias of an imported one.
+build_reexport() {
+    local out="$fixtures/binaries/osx-reexport"
+    local flags=(-Os -arch x86_64 -arch arm64 -mmacosx-version-min=11.0
+        -dynamiclib -Wl,-headerpad,0x1000)
+    mkdir -p "$out"
+    echo _target_function >"$scratch/reexport.txt"
+    xcrun clang "${flags[@]}" -DBUILD_TARGET "$fixtures/reexport.c" \
+        -install_name @rpath/libtarget.1.dylib -o "$out/libtarget.1.dylib"
+    xcrun clang "${flags[@]}" "$fixtures/reexport.c" "$out/libtarget.1.dylib" \
+        -Wl,-reexported_symbols_list,"$scratch/reexport.txt" \
+        -Wl,-alias,_target_function,_alias_function \
+        -install_name @rpath/libreexport.dylib -Wl,-rpath,"$build_path" \
+        -o "$out/libreexport.dylib"
+}
+
 build_elf linux-x64 x86_64-linux-gnu.2.35
 build_elf linux-arm64 aarch64-linux-gnu.2.35
 build_macho osx-x64 x86_64-macos
 build_macho osx-arm64 aarch64-macos
 build_pe
 build_forwarder
+build_reexport
 
 mkdir -p binaries/osx-fat
 for name in liba.dylib libb.1.dylib libc-fixture.1.dylib fixture; do

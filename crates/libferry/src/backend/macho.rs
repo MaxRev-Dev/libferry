@@ -16,7 +16,7 @@ use lief::{
         commands::{Command, Commands, LoadCommandTypes, RPath},
     },
 };
-use std::{fs, path::Path};
+use std::{ffi::CStr, fs, path::Path};
 
 pub(super) fn parse_macho(
     path: &Path,
@@ -182,6 +182,135 @@ pub(super) fn expected_macho(
     Ok(metadata)
 }
 
+/// An `N_INDR` symbol, whose `n_value` is the string-table offset of the name
+/// of the symbol it stands for.
+#[derive(Debug, PartialEq, Eq)]
+struct IndirectSymbol {
+    name: Vec<u8>,
+    target: Vec<u8>,
+}
+
+struct SymbolTable<'a> {
+    /// File offset of the first `nlist_64` entry.
+    offset: usize,
+    entries: &'a [[u8; 16]],
+    strings: &'a [u8],
+}
+
+impl<'a> SymbolTable<'a> {
+    fn parse(bytes: &'a [u8], binary: &macho::Binary) -> Result<Self> {
+        let Some(command) = binary.symbol_command() else {
+            return Ok(Self {
+                offset: 0,
+                entries: &[],
+                strings: &[],
+            });
+        };
+        // Offsets in the command are relative to the start of the slice.
+        let range = |offset: u32, size: u64| {
+            let start = binary.fat_offset().checked_add(offset.into())?;
+            let end = start.checked_add(size)?;
+            Some(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+        };
+        let entries = range(
+            command.symbol_offset(),
+            u64::from(command.numberof_symbols()) * 16,
+        );
+        let strings = range(command.strings_offset(), command.strings_size().into());
+        (|| {
+            let entries = entries?;
+            Some(Self {
+                offset: entries.start,
+                entries: bytes.get(entries)?.as_chunks().0,
+                strings: bytes.get(strings?)?,
+            })
+        })()
+        .ok_or_else(invalid_symbol_table)
+    }
+
+    fn string(&self, offset: u64) -> Result<&'a [u8]> {
+        usize::try_from(offset)
+            .ok()
+            .and_then(|offset| self.strings.get(offset..))
+            .and_then(|tail| CStr::from_bytes_until_nul(tail).ok())
+            .map(CStr::to_bytes)
+            .ok_or_else(invalid_symbol_table)
+    }
+
+    /// Index and entry of each indirect symbol, excluding debugging entries.
+    fn indirect_entries(&self) -> impl Iterator<Item = (usize, &'a [u8; 16])> {
+        const N_STAB: u8 = 0xe0;
+        const N_TYPE: u8 = 0x0e;
+        const N_INDR: u8 = 0x0a;
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry[4] & (N_STAB | N_TYPE) == N_INDR)
+    }
+
+    fn name(&self, entry: &[u8; 16]) -> Result<&'a [u8]> {
+        self.string(u32::from_le_bytes(entry[..4].try_into().unwrap()).into())
+    }
+
+    fn indirect_symbols(&self) -> Result<Vec<IndirectSymbol>> {
+        self.indirect_entries()
+            .map(|(_, entry)| {
+                let target = u64::from_le_bytes(entry[8..].try_into().unwrap());
+                Ok(IndirectSymbol {
+                    name: self.name(entry)?.to_vec(),
+                    target: self.string(target)?.to_vec(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn invalid_symbol_table() -> Error {
+    Error::new("invalid Mach-O symbol table")
+}
+
+fn read_macho(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|e| crate::plan::io_error("read Mach-O", path, e))
+}
+
+/// LIEF 1.0 rebuilds the string table without updating the target offsets of
+/// indirect symbols. Point each one at its original target name again.
+fn repair_indirect_symbols(
+    path: &Path,
+    binary: &macho::Binary,
+    original: &[IndirectSymbol],
+) -> Result<()> {
+    let mut bytes = read_macho(path)?;
+    let table = SymbolTable::parse(&bytes, binary)?;
+    let entries: Vec<_> = table.indirect_entries().collect();
+    if entries.len() != original.len() {
+        return Err(Error::new("Mach-O rewrite changed the indirect symbols"));
+    }
+    let mut patches = Vec::new();
+    for ((index, entry), symbol) in entries.into_iter().zip(original) {
+        if table.name(entry)? != symbol.name {
+            return Err(Error::new("Mach-O rewrite changed the indirect symbols"));
+        }
+        let terminated = [symbol.target.as_slice(), &[0]].concat();
+        let target = table
+            .strings
+            .windows(terminated.len())
+            .position(|window| window == terminated)
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "cannot preserve Mach-O indirect symbol {:?} target {:?}: name missing from the rewritten string table",
+                    String::from_utf8_lossy(&symbol.name),
+                    String::from_utf8_lossy(&symbol.target)
+                ))
+            })?;
+        patches.push((table.offset + index * 16 + 8, target as u64));
+    }
+    for (offset, target) in patches {
+        bytes[offset..offset + 8].copy_from_slice(&target.to_le_bytes());
+    }
+    fs::write(path, bytes).map_err(|e| crate::plan::io_error("write Mach-O symbols", path, e))
+}
+
 pub(super) fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<()> {
     let (_owner, mut binary, fat) = parse_macho(path, target)?;
     let original = inspect_macho(&binary, fat, path, target)?;
@@ -195,6 +324,7 @@ pub(super) fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<(
         names
     };
     let original_exports = exported(&binary);
+    let original_indirect = SymbolTable::parse(&read_macho(path)?, &binary)?.indirect_symbols()?;
     for cmd in binary.commands() {
         if let Commands::Dylib(mut dylib) = cmd {
             if let Some(kind) = macho_kind(dylib.command_type())? {
@@ -219,6 +349,10 @@ pub(super) fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<(
         }
     }
     write_lief_result(path, target, binary.write_to_bytes())?;
+    if !original_indirect.is_empty() {
+        let (_owner, written, _) = parse_macho(path, target)?;
+        repair_indirect_symbols(path, &written, &original_indirect)?;
+    }
     let (_actual_owner, actual_binary, actual_fat) = parse_macho(path, target)?;
     // An unsigned image needs room for the 16-byte signature command.
     // A signed image already has that slot; preserve it for the signer.
@@ -243,11 +377,16 @@ pub(super) fn edit_macho(path: &Path, target: Target, edits: &Edits) -> Result<(
     let actual = inspect_macho(&actual_binary, actual_fat, path, target)?;
     expected.signature = actual.signature;
     expected.signature_error = actual.signature_error.clone();
-    if actual != expected || exported(&actual_binary) != original_exports {
+    let actual_indirect =
+        SymbolTable::parse(&read_macho(path)?, &actual_binary)?.indirect_symbols()?;
+    if actual != expected
+        || exported(&actual_binary) != original_exports
+        || actual_indirect != original_indirect
+    {
         return Err(binary_error(
             path,
             target,
-            "Mach-O write verification failed (metadata or exports differ)",
+            "Mach-O write verification failed (metadata, exports or indirect symbols differ)",
         ));
     }
     Ok(())
