@@ -751,3 +751,32 @@ fn data_directory_rejects_symlinks_with_path() {
         "{error}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn origin_follows_symlinked_executables_but_not_libraries() {
+    use std::os::unix::fs::symlink;
+    for target in [Target::LinuxArm64, Target::LinuxX64] {
+        let mut ws = Workspace::new(target, "fixture");
+        ws.config.search_roots.clear();
+        for name in ["fixture", "liba.so", "libb.so.1"] {
+            let edits = Edits {
+                lookup_paths: Some(vec!["$ORIGIN".into()]),
+                ..Default::default()
+            };
+            LiefBackend.edit(&ws.input(name), target, &edits).unwrap();
+        }
+        let link = ws.root.join("link");
+        fs::create_dir(&link).unwrap();
+        for name in ["fixture", "liba.so"] {
+            symlink(ws.input(name), link.join(name)).unwrap();
+        }
+        // glibc reads /proc/self/exe for the program, but expands $ORIGIN in a
+        // library from the path it was opened by.
+        ws.config.seeds[0].path = link.join("liba.so");
+        let error = plan(&ws.config).unwrap_err();
+        assert_eq!(error.0.attempted_paths, [link.join("libb.so.1")]);
+        ws.config.seeds[0].path = link.join("fixture");
+        assert_eq!(plan(&ws.config).unwrap().files.len(), 4);
+    }
+}

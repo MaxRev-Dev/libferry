@@ -158,6 +158,14 @@ pub(crate) fn discover(
         } else {
             inspect(config, &source, warnings)?
         };
+        // glibc finds a program's $ORIGIN through /proc/self/exe, which names
+        // the real file. A library keeps the directory it was opened from.
+        let loaded =
+            if metadata.format == BinaryFormat::Elf && metadata.role == FileRole::Executable {
+                source.clone()
+            } else {
+                loaded
+            };
         let executable = if metadata.role == FileRole::Executable && executable.is_none() {
             Some(loaded.clone())
         } else {
