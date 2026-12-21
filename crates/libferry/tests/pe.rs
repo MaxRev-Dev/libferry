@@ -1025,3 +1025,51 @@ fn a_load_configuration_without_hybrid_metadata_can_be_edited() {
         assert!(check(&config).unwrap().success());
     }
 }
+
+#[test]
+fn files_with_an_unreadable_load_configuration_are_copied_but_not_edited() {
+    // Directory address relative to `.buildid`, directory size, section size.
+    for (address, size, section_size) in [
+        (0x40, 0, 0x180),            // no size
+        (0x0fff_0000, 0x140, 0x180), // outside every section
+        (0x40, 0x140, 0x100),        // runs past the end of its section
+    ] {
+        for target in TARGETS {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap();
+            let mut config = setup(&root, target);
+            let source = root.join("input/b-dependency.dll");
+            with_load_config(&source, false);
+            let mut bytes = fs::read(&source).unwrap();
+            let (_, opt, table, count) = header_offsets(&bytes);
+            let header = (0..count)
+                .map(|i| table + i * 40)
+                .find(|&at| bytes[at..at + 8] == *b".buildid")
+                .unwrap();
+            let rva = u32_at(&bytes, header + 12) + address;
+            for (offset, value) in [
+                (header + 8, section_size),
+                (opt + 112 + 10 * 8, rva),
+                (opt + 112 + 10 * 8 + 4, size),
+            ] {
+                bytes[offset..offset + 4].copy_from_slice(&u32::to_le_bytes(value));
+            }
+            fs::write(&source, &bytes).unwrap();
+            apply(&plan(&config).unwrap()).unwrap();
+            assert_eq!(
+                fs::read(config.output.join("b-dependency.dll")).unwrap(),
+                bytes
+            );
+            assert!(check(&config).unwrap().success());
+            config.output = root.join("renamed");
+            config.rename.mode = RenameMode::Suffix;
+            config.rename.suffix = Some("-test".into());
+            let error = plan(&config).unwrap_err();
+            assert!(
+                error.to_string().contains("load configuration"),
+                "{target}: {error}"
+            );
+            assert_eq!(error.0.binary.as_deref(), Some(source.as_path()));
+        }
+    }
+}

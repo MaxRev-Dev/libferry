@@ -634,6 +634,15 @@ pub(crate) fn is_hybrid(binary: &pe::Binary) -> bool {
         .is_some_and(|pointer| pointer != 0)
 }
 
+/// Whether the image names a load configuration that cannot be read, so that
+/// [`is_hybrid`] cannot tell what the file is.
+fn has_unreadable_load_configuration(binary: &pe::Binary) -> bool {
+    binary
+        .data_directory_by_type(Type::LOAD_CONFIG_TABLE)
+        .is_some_and(|dir| dir.rva() != 0)
+        && binary.load_configuration().is_none()
+}
+
 pub(crate) fn has_certificate(binary: &pe::Binary) -> bool {
     binary
         .cert_dir()
@@ -657,6 +666,11 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
     if is_hybrid(binary) {
         return Err(Error::new(
             "editing ARM64X PE images is unsupported; keep the names of this file and its dependencies",
+        ));
+    }
+    if has_unreadable_load_configuration(binary) {
+        return Err(Error::new(
+            "editing PE images with an unreadable load configuration is unsupported",
         ));
     }
     if signed != edits.remove_pe_signature {

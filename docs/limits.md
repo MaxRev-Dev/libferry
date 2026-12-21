@@ -49,7 +49,8 @@
   their dependencies with `--keep`. Only the dependencies that an Arm64 program
   sees are followed. ARM64EC files are refused.
 - Editing is not supported for bound import tables, old-style delay imports,
-  managed (.NET) files, imports by path or non-ASCII names.
+  managed (.NET) files, imports by path, non-ASCII names or an unreadable load
+  configuration (a table of loader settings).
 - Editing a signed file needs `--allow-pe-signature-loss`. Unchanged signed files
   are copied byte for byte. There is no re-signing.
 
