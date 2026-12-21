@@ -459,6 +459,55 @@ fn check_rejects_out_of_bundle_lookup_and_symlink_members() {
 }
 
 #[test]
+fn check_accepts_equivalent_lookup_paths_without_allowing_escapes() {
+    use libferry::config::MachoIdentityStyle;
+    use libferry::model::Edits;
+    use libferry::{SigningBackend, sign::AppleSigner};
+    for (target, token) in [
+        (Target::OsxArm64, "@loader_path"),
+        (Target::LinuxX64, "$ORIGIN"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = config(&Preset::flat().unwrap(), &root, target, "fixture");
+        config.layout.macho_identity_style = MachoIdentityStyle::Rpath;
+        apply(&plan(&config).unwrap()).unwrap();
+        let executable = config.output.join("fixture");
+        let findings = |paths: &[&str]| {
+            let edits = Edits {
+                lookup_paths: Some(paths.iter().map(|p| p.replace("TOKEN", token)).collect()),
+                ..Default::default()
+            };
+            LiefBackend.edit(&executable, target, &edits).unwrap();
+            if target == Target::OsxArm64 {
+                AppleSigner.sign_ad_hoc(&executable).unwrap();
+            }
+            let findings = check(&config).unwrap().findings;
+            findings
+                .into_iter()
+                .map(|finding| finding.message)
+                .collect::<Vec<_>>()
+        };
+        for paths in [
+            &["TOKEN/"][..],
+            &["TOKEN/missing/", "TOKEN/"],
+            // gdal.netcore's RUNPATH: the second directory need not exist.
+            &["TOKEN", "TOKEN/runtimes/linux-x64/native"],
+        ] {
+            assert_eq!(findings(paths), [""; 0], "{target} {paths:?}");
+        }
+        for path in ["TOKEN/../", "TOKEN/a/../../"] {
+            let findings = findings(&[path]);
+            assert!(findings[0].contains("escapes bundle"), "{findings:?}");
+        }
+        for path in ["TOKEN//", "TOKEN//a", "TOKEN/./", "TOKEN/a//b"] {
+            let findings = findings(&[path]);
+            assert!(findings[0].contains("unsafe relative"), "{findings:?}");
+        }
+    }
+}
+
+#[test]
 fn directory_data_extra_can_share_native_preset_directory() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
