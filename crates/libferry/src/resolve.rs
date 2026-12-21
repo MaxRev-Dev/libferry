@@ -98,13 +98,21 @@ pub(crate) fn inspect(
     Ok(metadata)
 }
 
-/// Preserve a symlink alias's loader directory while deduplicating its
-/// canonical source. Revisit different loader contexts and reject divergent
-/// resolutions rather than silently choosing a single result for all contexts.
+/// Resolve each file from the directory its target loader uses. On macOS,
+/// dyld follows symlinks to the real file for `@loader_path` and
+/// `@executable_path`; otherwise preserve a symlink alias's loader directory
+/// while deduplicating its canonical source. Revisit different loader
+/// contexts and reject divergent resolutions rather than silently choosing a
+/// single result for all contexts.
 pub(crate) fn discover(
     config: &Config,
     warnings: &mut Vec<Diagnostic>,
 ) -> Result<BTreeMap<PathBuf, Node>> {
+    // The context may name a target path that does not exist on this host.
+    let executable_context = config
+        .executable_context
+        .as_ref()
+        .map(|path| path.canonicalize().unwrap_or_else(|_| path.clone()));
     let mut queue: VecDeque<_> = config
         .seeds
         .iter()
@@ -116,29 +124,27 @@ pub(crate) fn discover(
                 .filter(|extra| extra.kind == crate::config::ExtraKind::Plugin)
                 .map(|extra| extra.source.clone()),
         )
-        .map(|path| {
-            (
-                path,
-                Vec::<PathBuf>::new(),
-                config.executable_context.clone(),
-            )
-        })
+        .map(|path| (path, Vec::<PathBuf>::new(), executable_context.clone()))
         .collect();
     let mut nodes: BTreeMap<PathBuf, Node> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut names = BTreeMap::<String, PathBuf>::new();
     while let Some((loaded, inherited, executable)) = queue.pop_front() {
         let source = canonical_file(&loaded)?;
-        let loaded = loaded
-            .parent()
-            .ok_or_else(|| Error::new("source has no parent"))?
-            .canonicalize()
-            .map_err(|e| Error::new(format!("resolve loader directory: {e}")))?
-            .join(
-                loaded
-                    .file_name()
-                    .ok_or_else(|| Error::new("source has no filename"))?,
-            );
+        let loaded = if config.target.format() == BinaryFormat::MachO {
+            source.clone()
+        } else {
+            loaded
+                .parent()
+                .ok_or_else(|| Error::new("source has no parent"))?
+                .canonicalize()
+                .map_err(|e| Error::new(format!("resolve loader directory: {e}")))?
+                .join(
+                    loaded
+                        .file_name()
+                        .ok_or_else(|| Error::new("source has no filename"))?,
+                )
+        };
         if !seen.insert((
             source.clone(),
             loaded.clone(),

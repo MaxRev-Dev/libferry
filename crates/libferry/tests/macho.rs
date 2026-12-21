@@ -576,3 +576,66 @@ fn indirect_symbol_target_missing_after_rewrite_is_rejected() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn macho_paths_use_the_real_directory_of_symlinked_files() {
+    use libferry::model::Edits;
+    use std::os::unix::fs::symlink;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let config = |seed: std::path::PathBuf, output: &str| {
+        Config::merge(
+            &Preset::flat().unwrap(),
+            None,
+            ConfigPatch {
+                target: Some(Target::OsxArm64),
+                output: Some(root.join(output)),
+                seeds: Some(vec![Seed {
+                    path: seed,
+                    role: None,
+                    destination: None,
+                }]),
+                ..Default::default()
+            },
+            &root,
+        )
+        .unwrap()
+    };
+    let link = root.join("link");
+    fs::create_dir(&link).unwrap();
+    for (dir, token) in [("loader", "@loader_path"), ("exec", "@executable_path")] {
+        fs::create_dir(root.join(dir)).unwrap();
+        for entry in fs::read_dir(&fixtures).unwrap() {
+            let entry = entry.unwrap();
+            let path = root.join(dir).join(entry.file_name());
+            fs::copy(entry.path(), &path).unwrap();
+            let edits = Edits {
+                lookup_paths: Some(vec![token.into()]),
+                ..Default::default()
+            };
+            LiefBackend.edit(&path, Target::OsxArm64, &edits).unwrap();
+        }
+    }
+    symlink("../loader/liba.dylib", link.join("liba.dylib")).unwrap();
+    symlink("../exec/fixture", link.join("fixture")).unwrap();
+
+    let library = config(link.join("liba.dylib"), "library");
+    assert_eq!(plan(&library).unwrap().files.len(), 3);
+    let executable = config(link.join("fixture"), "executable");
+    assert_eq!(plan(&executable).unwrap().files.len(), 4);
+    let mut context = config(root.join("exec/liba.dylib"), "context");
+    context.executable_context = Some(link.join("fixture"));
+    assert_eq!(plan(&context).unwrap().files.len(), 3);
+
+    // A library next to the symlink is not what dyld loads.
+    fs::copy(fixtures.join("fixture"), link.join("libb.1.dylib")).unwrap();
+    assert!(
+        plan(&library)
+            .unwrap()
+            .files
+            .iter()
+            .all(|file| file.source.starts_with(root.join("loader")))
+    );
+}
