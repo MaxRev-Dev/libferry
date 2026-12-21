@@ -3,6 +3,16 @@
 System library rules have their own update steps, in
 [policies](docs/policies.md#updating-policy-data).
 
+## Design rules
+
+- The library does the work. The command line only turns arguments into calls.
+- Never run an input binary or ask the host's loader. Follow the target's own
+  loader rules, and report what is unclear instead of guessing.
+- `apply` carries out the saved plan and nothing else.
+- Read every edited file again and compare it with the plan.
+- System library rules and package layouts are data files, not code.
+- Start a fix or feature with a failing test on a small real binary.
+
 ## Build
 
 Install Rust with [rustup](https://rustup.rs/). `rust-toolchain.toml` selects the
