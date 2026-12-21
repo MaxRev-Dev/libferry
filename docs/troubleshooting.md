@@ -8,10 +8,10 @@ main part of the message below.
 | Message | What to do |
 |---|---|
 | `required dependency not found` | Add the folder that holds the library with `--search-root`. For an absolute path stored in the binary, use [`path_mappings`](configuration.md) |
-| `format, architecture or ABI incompatible with target` | The file was built for another system or processor. Check `--target` and the search roots |
-| `conflicting resolutions of NAME` | Two different files with that name were found. Keep only one of them in the search roots |
-| `local copy ... excluded by soft system policy` (warning) | libferry leaves this library to the system. To bundle your copy, add its name to [`policy.include`](configuration.md#policy) |
-| `exceeds glibc floor` | The file needs a newer glibc than the bundle promises. Build it on an older Linux, or raise [`glibc_floor`](configuration.md#policy) |
+| `ELF format, architecture or ABI incompatible with target`, `incompatible PE architecture or format`, `Mach-O architecture mismatch` | The file was built for another system or processor. Check `--target` and the search roots |
+| `conflicting resolutions of NAME` | Two different files with that name were found, and the message shows both paths. Remove the extra copy, or change the search roots or `path_mappings` that lead to it |
+| `local copy ... excluded by soft system policy` (warning) | libferry leaves this library to the system. To bundle your copy, add its name to [`policy.include`](configuration.md#policy) in a config file, and pass that file to both `plan` and `check` |
+| `exceeds glibc floor` | The file needs a newer glibc than the bundle promises. Build it on an older Linux, or raise [`glibc_floor`](configuration.md#policy) in a config file and pass that file to both `plan` and `check`. Raising it does not help with `GLIBC_PRIVATE` or a version that does not exist for the target |
 | `PE signature-loss consent required` | A signed Windows file must be edited, which removes its signature. Accept that with `--allow-pe-signature-loss`, or avoid renaming |
 | `Mach-O signature-loss consent required` | A signed macOS file must be edited. Accept an ad-hoc signature with `--allow-macho-signature-loss` |
 | `@executable_path requires an explicit executable context` | Name the program that will load the library with [`executable_context`](configuration.md) |
@@ -20,10 +20,10 @@ main part of the message below.
 
 | Message | What to do |
 |---|---|
-| `output already exists` | libferry never overwrites. Choose a new folder, or remove the old one and apply again |
+| `output already exists` | libferry never overwrites. Remove the old folder and apply again, or run `plan` again with a new `--output` and `--plan-file`. `plan` gives the same message |
 | `stale source` | A source file moved or changed after planning. Run `plan` again |
 | `policy data changed` | The plan was made by a libferry version with other system library lists. Run `plan` again |
-| `invalid PT_LOAD layout` | The new names do not fit safely in this Linux file. Use a shorter suffix |
+| `invalid PT_LOAD layout` | The new names or search paths do not fit safely in this Linux file. Plan again with a shorter suffix. If you rename by hash, use `--suffix` with a short text instead |
 | `insufficient Mach-O header padding` | Link the library again with `-Wl,-headerpad,0x1000` |
 
 ## The check passes, but the program does not start
