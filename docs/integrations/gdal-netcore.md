@@ -6,9 +6,13 @@
 ## Trial status (2026-12-21)
 
 gdal.netcore's own `verify` and `smoke` scripts pass on libferry output for GDAL
-3.13.3 on `osx-arm64` and `linux-arm64`. The input was published packages from
-before gdal.netcore started renaming libraries, not fresh build output.
-`linux-x64`, `osx-x64` and renaming on `win-x64` have not been tried yet.
+3.13.3 on `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`. The x64 runs were
+emulated. On `win-x64`, all 70 DLLs are byte-identical to the output of
+gdal.netcore's own renamer, but they have not been loaded on Windows, and Windows
+tools have not been tried.
+
+The input was published packages from before gdal.netcore started renaming
+libraries, not fresh build output.
 
 gdal.netcore should keep its own `verify` step: `libferry check` does not report
 an old, unrenamed copy of a library left beside the renamed one.
@@ -104,7 +108,7 @@ macho_identity_style = "rpath"
 ```
 
 It applies to every file, not only `libgdal`. gdal.netcore's `verify` and `smoke`
-pass with it on `osx-arm64`.
+pass with it on both macOS targets.
 
 ## Windows
 
