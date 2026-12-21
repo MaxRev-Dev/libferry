@@ -22,11 +22,13 @@ use std::{
 fn expand(destination: &str, value: &str, tokens: &[&str]) -> Result<String> {
     let parent = parent_dir(destination);
     let mut parts: Vec<&str> = parent.split('/').filter(|p| *p != ".").collect();
+    // Loaders accept a trailing slash on a directory.
+    let path = value.strip_suffix('/').unwrap_or(value);
     for token in tokens {
-        if value == *token {
+        if path == *token {
             return Ok(parent.to_owned());
         }
-        if let Some(rest) = value.strip_prefix(token).and_then(|r| r.strip_prefix('/')) {
+        if let Some(rest) = path.strip_prefix(token).and_then(|r| r.strip_prefix('/')) {
             for component in rest.split('/') {
                 if component == ".." {
                     if parts.pop().is_none() {
