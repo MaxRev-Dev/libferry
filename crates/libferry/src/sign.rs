@@ -4,8 +4,8 @@ use std::path::Path;
 
 use crate::model::Result;
 
-/// Signs and verifies Mach-O files. [`AppleSigner`] is the implementation used by the library.
-pub trait SigningBackend {
+/// Signs and verifies Mach-O files.
+pub(crate) trait SigningBackend {
     /// Signs the file in place without a certificate, using the file name as the
     /// identifier, then verifies it.
     ///
@@ -23,7 +23,7 @@ pub trait SigningBackend {
 }
 
 /// Portable signing and code-directory verification using apple-codesign.
-pub struct AppleSigner;
+pub(crate) struct AppleSigner;
 
 impl SigningBackend for AppleSigner {
     fn sign_ad_hoc(&self, staged: &Path) -> Result<()> {

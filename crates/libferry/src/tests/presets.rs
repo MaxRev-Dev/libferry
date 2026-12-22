@@ -1,7 +1,7 @@
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend, SignatureState};
 use crate::config::{ConfigPatch, Extra, ExtraKind, Preset, RenameMode, Seed};
-use crate::model::{FileKind, FileRole, SignatureState};
-use crate::{Config, EditingBackend, Target, apply, check, plan};
+use crate::model::{FileKind, FileRole};
+use crate::{Config, Target, apply, check, plan};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -465,7 +465,7 @@ fn check_rejects_out_of_bundle_lookup_and_symlink_members() {
 fn check_accepts_equivalent_lookup_paths_without_allowing_escapes() {
     use crate::config::MachoIdentityStyle;
     use crate::model::Edits;
-    use crate::{SigningBackend, sign::AppleSigner};
+    use crate::sign::{AppleSigner, SigningBackend};
     for (target, token) in [
         (Target::OsxArm64, "@loader_path"),
         (Target::LinuxX64, "$ORIGIN"),

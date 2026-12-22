@@ -337,7 +337,7 @@ impl Policy {
 
     pub(crate) fn check_versions(
         &self,
-        metadata: &crate::model::BinaryMetadata,
+        metadata: &crate::backend::BinaryMetadata,
     ) -> Result<Vec<crate::model::Diagnostic>> {
         if metadata.format != crate::model::BinaryFormat::Elf {
             return Ok(Vec::new());
@@ -407,9 +407,9 @@ impl Policy {
 #[cfg(test)]
 mod version_tests {
     use super::Policy;
-    use crate::model::{
-        Abi, Architecture, BinaryFormat, BinaryMetadata, FileRole, Import, ImportKind, Severity,
-        SignatureState,
+    use crate::{
+        backend::{BinaryMetadata, Import, SignatureState},
+        model::{Abi, Architecture, BinaryFormat, FileRole, ImportKind, Severity},
     };
 
     fn metadata(requirement: &str) -> BinaryMetadata {

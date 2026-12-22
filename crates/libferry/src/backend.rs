@@ -4,17 +4,80 @@ mod elf;
 mod macho;
 mod pe;
 
-use crate::model::{BinaryFormat, BinaryMetadata, Edits, Error, Result, Target};
+use crate::model::{
+    Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target,
+};
 use std::{collections::BTreeSet, fs, path::Path};
 
 pub(crate) use pe::parse_pe;
 
+/// One dependency entry read from a binary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Import {
+    /// Name or load path exactly as stored in the binary.
+    pub name: String,
+    /// Loader mechanism of this entry.
+    pub kind: ImportKind,
+    /// PE only: imported names, or `#N` for ordinals. Empty for ELF and Mach-O.
+    pub symbols: Vec<String>,
+    /// ELF only: required symbol versions such as `GLIBC_2.17`.
+    pub version_requirements: Vec<String>,
+}
+
+/// Code signature status found during inspection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignatureState {
+    /// The format is not checked for signatures (ELF).
+    NotApplicable,
+    /// No signature.
+    Absent,
+    /// A signature exists but was not verified (PE, or a fat Mach-O input).
+    Present,
+    /// A thin Mach-O signature that passed verification.
+    Valid,
+    /// A thin Mach-O signature that failed verification.
+    Invalid,
+}
+
+/// Metadata for one selected architecture, without LIEF types.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BinaryMetadata {
+    /// Object file format.
+    pub format: BinaryFormat,
+    /// Architecture of the selected binary.
+    pub architecture: Architecture,
+    /// ABI of the selected binary.
+    pub abi: Abi,
+    /// Library or executable, from the selected binary's header.
+    pub role: FileRole,
+    /// True if the file is a Mach-O universal (fat) container.
+    pub fat_input: bool,
+    /// Dependency entries, including PE delay-load and forwarder entries.
+    pub imports: Vec<Import>,
+    /// Imported symbols that cannot be attributed to a particular dependency
+    /// (for example, ELF undefined dynamic symbols).
+    pub imported_symbols: Vec<String>,
+    /// ELF SONAME, Mach-O install ID or PE export directory name.
+    pub self_identity: Option<String>,
+    /// ELF DT_RPATH or Mach-O LC_RPATH.
+    pub rpath: Vec<String>,
+    /// ELF DT_RUNPATH, distinguishing absence from an empty entry.
+    pub runpath: Option<Vec<String>>,
+    /// Code signature status.
+    pub signature: SignatureState,
+    /// Verification diagnostic when a Mach-O signature is invalid.
+    pub signature_error: Option<String>,
+}
+
+impl BinaryMetadata {
+    pub(crate) fn requires_signing(&self, edits: &Edits) -> bool {
+        self.format == BinaryFormat::MachO
+            && (edits != &Edits::default() || self.signature != SignatureState::Valid)
+    }
+}
+
 /// Reads and rewrites native binaries.
-///
-/// [`LiefBackend`] is the implementation that [`plan`](crate::plan()),
-/// [`apply`](crate::apply()) and [`check`](crate::check()) use. They do not
-/// accept another one.
-pub trait EditingBackend {
+pub(crate) trait EditingBackend {
     /// Inspect one requested target architecture without executing the input.
     ///
     /// # Errors
@@ -45,7 +108,7 @@ pub trait EditingBackend {
 }
 
 /// LIEF-based static inspection and editing for all three formats.
-pub struct LiefBackend;
+pub(crate) struct LiefBackend;
 
 // LIEF reports internal diagnostics directly to stderr. Libferry reports
 // actionable errors through Result and re-parses edited files to verify them.

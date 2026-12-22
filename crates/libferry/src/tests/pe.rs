@@ -1,7 +1,7 @@
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend};
 use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
 use crate::model::{Architecture, PeEditBackend};
-use crate::{Config, EditingBackend, Target, apply, check, plan};
+use crate::{Config, Target, apply, check, plan};
 use std::{
     fs,
     path::{Path, PathBuf},

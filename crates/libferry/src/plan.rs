@@ -1,13 +1,13 @@
 //! Read-only deterministic native bundle planning.
 
 use crate::{
-    Config, EditingBackend, Plan,
-    backend::LiefBackend,
+    Config, Plan,
+    backend::{BinaryMetadata, EditingBackend, LiefBackend, SignatureState},
     config::{ExtraKind, MachoIdentityStyle, RenameMode, Seed},
     model::{
-        BinaryFormat, BinaryMetadata, DependencyResolution, Diagnostic, Edits, Error, FileKind,
-        FileRole, ImportRename, PlannedFile, ResolvedImport, Result, Severity, SignatureState,
-        VersionDependencyChange, validate_relative_path,
+        BinaryFormat, DependencyResolution, Diagnostic, Edits, Error, FileKind, FileRole,
+        ImportRename, PlannedFile, ResolvedImport, Result, Severity, VersionDependencyChange,
+        validate_relative_path,
     },
     resolve::{self, Edge, Node},
 };

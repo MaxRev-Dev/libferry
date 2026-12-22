@@ -1,7 +1,7 @@
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend, SignatureState};
 use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
-use crate::model::{PeEditBackend, SignatureState};
-use crate::{Config, EditingBackend, Target, apply, check, plan};
+use crate::model::PeEditBackend;
+use crate::{Config, Target, apply, check, plan};
 use std::path::PathBuf;
 
 fn gdal_version() -> String {

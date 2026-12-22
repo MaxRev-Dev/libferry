@@ -2,12 +2,9 @@
 
 use super::{apply_name_edits, binary_error, configure_lief_logging, write_lief_result};
 use crate::{
-    SigningBackend,
-    model::{
-        Abi, Architecture, BinaryFormat, BinaryMetadata, Edits, Error, FileRole, Import,
-        ImportKind, Result, SignatureState, Target,
-    },
-    sign::AppleSigner,
+    backend::{BinaryMetadata, Import, SignatureState},
+    model::{Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target},
+    sign::{AppleSigner, SigningBackend},
 };
 use lief::{
     generic::Symbol,

@@ -3,7 +3,8 @@
 use super::push_unique;
 use crate::{
     Config,
-    model::{BinaryMetadata, Error, Result},
+    backend::BinaryMetadata,
+    model::{Error, Result},
 };
 use std::path::{Path, PathBuf};
 

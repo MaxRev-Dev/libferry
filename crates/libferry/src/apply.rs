@@ -1,8 +1,8 @@
 //! Transactional application of a saved native bundle plan.
 
 use crate::{
-    EditingBackend, Plan,
-    backend::LiefBackend,
+    Plan,
+    backend::{EditingBackend, LiefBackend},
     check,
     model::{DependencyResolution, Error, FileKind, FileRole, Result},
     plan::{absent_path, in_dir, io_error, leaf, parent_dir, protect_sources, sha256},
@@ -268,10 +268,10 @@ pub fn apply(plan: &Plan) -> Result<()> {
             }
         }
         if file.sign {
-            use crate::{SigningBackend, sign::AppleSigner};
+            use crate::sign::{AppleSigner, SigningBackend};
             let mut expected = metadata;
             AppleSigner.sign_ad_hoc(&staged).map_err(staged_error)?;
-            expected.signature = crate::model::SignatureState::Valid;
+            expected.signature = crate::backend::SignatureState::Valid;
             expected.signature_error = None;
             let actual = LiefBackend
                 .inspect(&staged, plan.target)

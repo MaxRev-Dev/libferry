@@ -1,9 +1,9 @@
 use std::{fs, path::PathBuf, process::Command};
 
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend};
 use crate::config::{ConfigPatch, PathMapping, Preset, RenameMode, Seed};
 use crate::model::{DependencyResolution, ImportKind};
-use crate::{Config, EditingBackend, Plan, Target, apply, check, plan};
+use crate::{Config, Plan, Target, apply, check, plan};
 use lief::elf::{self, dynamic::Tag};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;

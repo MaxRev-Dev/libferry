@@ -1,7 +1,6 @@
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend, SignatureState};
 use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
-use crate::model::SignatureState;
-use crate::{Config, EditingBackend, Target, apply, check, plan};
+use crate::{Config, Target, apply, check, plan};
 use std::{fs, path::Path};
 
 #[test]
@@ -279,7 +278,7 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
             .signature,
         SignatureState::Invalid
     );
-    use crate::{SigningBackend, sign::AppleSigner};
+    use crate::sign::{AppleSigner, SigningBackend};
     let reason = AppleSigner.verify(&source).unwrap_err().0.message;
     let invalid_report = check(&config).unwrap();
     assert!(

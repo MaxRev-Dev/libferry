@@ -4,10 +4,10 @@ use std::{
     process::Command,
 };
 
-use crate::backend::LiefBackend;
+use crate::backend::{EditingBackend, LiefBackend};
 use crate::config::{ConfigPatch, PathMapping, Preset, Seed};
 use crate::model::{DependencyResolution, Edits};
-use crate::{Config, EditingBackend, Target, apply, check, plan};
+use crate::{Config, Target, apply, check, plan};
 use lief::elf::{
     self,
     dynamic::{Entries, Rpath, RunPath, Tag},

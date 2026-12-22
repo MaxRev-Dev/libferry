@@ -5,12 +5,9 @@ mod macho;
 mod pe;
 
 use crate::{
-    Config, EditingBackend,
-    backend::LiefBackend,
-    model::{
-        BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, Import, ImportKind, Result,
-        Severity,
-    },
+    Config,
+    backend::{BinaryMetadata, EditingBackend, Import, LiefBackend},
+    model::{BinaryFormat, Diagnostic, Error, FileRole, ImportKind, Result, Severity},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

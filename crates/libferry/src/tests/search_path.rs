@@ -1,10 +1,10 @@
 //! `omit_executable_search_path`: programs without a RUNPATH or LC_RPATH.
 
-use crate::backend::LiefBackend;
+use crate::backend::{BinaryMetadata, EditingBackend, LiefBackend, SignatureState};
 use crate::config::{ConfigPatch, Extra, ExtraKind, MachoIdentityStyle, Preset, Seed};
-use crate::model::{BinaryFormat, BinaryMetadata, CheckReport, FileRole, SignatureState};
-use crate::sign::AppleSigner;
-use crate::{Config, EditingBackend, Plan, SigningBackend, Target, apply, check, plan};
+use crate::model::{BinaryFormat, CheckReport, FileRole};
+use crate::sign::{AppleSigner, SigningBackend};
+use crate::{Config, Plan, Target, apply, check, plan};
 use lief::{
     elf::{
         self,

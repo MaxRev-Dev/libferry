@@ -4,10 +4,11 @@ pub(crate) mod names;
 
 use crate::{
     CheckReport, Config,
+    backend::{BinaryMetadata, SignatureState},
     config::ExtraKind,
     model::{
-        BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, ImportKind, Result, Severity,
-        SignatureState, safe_component, validate_relative_path,
+        BinaryFormat, Diagnostic, Error, FileRole, ImportKind, Result, Severity, safe_component,
+        validate_relative_path,
     },
     plan::{basename, flat_name, in_dir, io_error, parent_dir, refuse_parent_reference},
     resolve::{contextual, inspect},

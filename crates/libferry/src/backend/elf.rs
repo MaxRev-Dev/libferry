@@ -4,9 +4,12 @@ use super::{
     apply_import_edits, binary_error, configure_lief_logging, validate_import_edits,
     write_lief_result,
 };
-use crate::model::{
-    Abi, Architecture, BinaryFormat, BinaryMetadata, Edits, Error, FileRole, Import, ImportKind,
-    Result, SignatureState, Target, VersionDependencyChange,
+use crate::{
+    backend::{BinaryMetadata, Import, SignatureState},
+    model::{
+        Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target,
+        VersionDependencyChange,
+    },
 };
 use lief::{
     elf::{

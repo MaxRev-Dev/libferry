@@ -1,9 +1,9 @@
 //! PE inspection, editing and verification.
 
 use super::{apply_name_edits, binary_error, configure_lief_logging};
-use crate::model::{
-    Abi, Architecture, BinaryFormat, BinaryMetadata, Edits, Error, FileRole, Import, ImportKind,
-    Result, SignatureState, Target,
+use crate::{
+    backend::{BinaryMetadata, Import, SignatureState},
+    model::{Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target},
 };
 use lief::{generic::Symbol, pe};
 use std::{fs, path::Path};

@@ -2,8 +2,9 @@
 
 use crate::{
     Config,
+    backend::BinaryMetadata,
     config::RenameMode,
-    model::{BinaryFormat, BinaryMetadata, Diagnostic, Error, Result, Severity, Target},
+    model::{BinaryFormat, Diagnostic, Error, Result, Severity, Target},
     plan::{in_dir, leaf, parent_dir, renameable, stem_len, suffixed_name},
     resolve::contextual,
 };
