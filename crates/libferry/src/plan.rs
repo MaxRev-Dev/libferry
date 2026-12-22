@@ -187,6 +187,12 @@ pub(crate) fn absent_path(path: &Path) -> Result<PathBuf> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::of(ErrorKind::InvalidOutput, "path has no parent"))?;
+    // A bare file name is in the current folder.
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
     let parent = parent
         .canonicalize()
         .map_err(|e| io_error("resolve parent directory", parent, e))?;
