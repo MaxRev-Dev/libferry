@@ -13,6 +13,9 @@ main part of the message below.
 | `local copy ... excluded by soft system policy` (warning) | libferry leaves this library to the system. To bundle your copy, add its name to [`policy.include`](configuration.md#policy) in a config file, and pass that file to both `plan` and `check` |
 | `exceeds glibc floor` | The file needs a newer glibc than the bundle promises. Build it on an older Linux, or raise [`glibc_floor`](configuration.md#policy) in a config file and pass that file to both `plan` and `check`. Raising it does not help with `GLIBC_PRIVATE` or a version that does not exist for the target |
 | `PE signature-loss consent required` | A signed Windows file must be edited, which removes its signature. Accept that with `--allow-pe-signature-loss`, or avoid renaming |
+| `editing ARM64X PE images is unsupported` | The file, often a Microsoft runtime DLL, also holds code for x64 programs and can only be copied unchanged. Keep its name and the names of its dependencies with `--keep` |
+| `ARM64EC PE images are unsupported` | The file holds Arm64 code for use in x64 programs. Use a plain x64 or Arm64 build of it |
+| `editing PE images with an unreadable load configuration is unsupported` | libferry can copy this Windows file but not edit it. Keep its name and the names of its dependencies with `--keep` |
 | `Mach-O signature-loss consent required` | A signed macOS file must be edited. Accept an ad-hoc signature with `--allow-macho-signature-loss` |
 | `@executable_path requires an explicit executable context` | Name the program that will load the library with [`executable_context`](configuration.md) |
 

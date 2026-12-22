@@ -41,7 +41,8 @@ process has already loaded.
 Download the archive for your system from the
 [latest release](https://github.com/MaxRev-Dev/libferry/releases/latest) and
 unpack it. It holds one program, `libferry`, and the license files. The Linux
-builds need glibc 2.34 or later (Ubuntu 22.04, Debian 12).
+builds need glibc 2.34 or later (Ubuntu 22.04, Debian 12). v0.1.0 has no
+`win-arm64` support; build from source for that.
 
 Each archive comes with a SHA-256 file. You can also confirm that it was built by
 this repository with the [GitHub CLI](https://cli.github.com/):
