@@ -196,7 +196,19 @@ pub(crate) fn absent_path(path: &Path) -> Result<PathBuf> {
     let parent = parent
         .canonicalize()
         .map_err(|e| io_error("resolve parent directory", parent, e))?;
-    let path = parent.join(basename(path)?);
+    let name = path.file_name().ok_or_else(|| {
+        Error::of(
+            ErrorKind::InvalidOutput,
+            format!("path does not end in a name: {}", path.display()),
+        )
+    })?;
+    let name = name.to_str().ok_or_else(|| {
+        Error::of(
+            ErrorKind::InvalidOutput,
+            format!("name is not valid UTF-8: {}", path.display()),
+        )
+    })?;
+    let path = parent.join(name);
     match fs::symlink_metadata(&path) {
         Ok(_) => Err(Error::of(
             ErrorKind::InvalidOutput,

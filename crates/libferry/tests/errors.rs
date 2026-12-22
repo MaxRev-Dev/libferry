@@ -178,6 +178,22 @@ fn output_that_exists_or_overlaps_the_inputs() {
 }
 
 #[test]
+fn output_that_does_not_end_in_a_name() {
+    let ws = Workspace::new("linux-x64");
+    let mut config = ws.config("linux-x64", "liba.so", "").unwrap();
+    let saved = plan(&config).unwrap();
+    config.output = ws.root.join("input/..");
+    for result in [
+        saved.save(Path::new("..")),
+        saved.save(&ws.root.join("input/..")),
+        plan(&config).map(|_| ()),
+    ] {
+        let error = assert_kind(result, ErrorKind::InvalidOutput);
+        assert!(!error.to_string().contains("UTF-8"), "{error}");
+    }
+}
+
+#[test]
 fn changed_and_deleted_sources() {
     let ws = Workspace::new("linux-x64");
     let saved = ws.plan("linux-x64", "liba.so", "").unwrap();
