@@ -83,7 +83,7 @@ libferry plan --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \
 libferry apply --plan-file "$WORK/nuget.json"
 mv "$WORK/nuget" "$WORK/nuget-moved"
 libferry check --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \
-  --output "$WORK/nuget-moved"
+  --suffix=-vendor --keep 'libgomp.so.*' --output "$WORK/nuget-moved"
 ```
 
 ## Presets

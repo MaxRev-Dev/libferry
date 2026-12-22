@@ -29,6 +29,13 @@ main part of the message below.
 | `invalid PT_LOAD layout` | The new names or search paths do not fit safely in this Linux file. Plan again with a shorter suffix. If you rename by hash, use `--suffix` with a short text instead |
 | `insufficient Mach-O header padding` | Link the library again with `-Wl,-headerpad,0x1000` |
 
+## When checking
+
+| Message | What to do |
+|---|---|
+| `unrenamed copy left beside NAME` (warning) | The bundle also holds the renamed library. Remove the old copy and run `check` again. If the file belongs there, for example because it is a seed, pass its name with `--keep` |
+| `more than one version of a library` (warning) | A program may load both and crash or misbehave. If only one is needed, remove the other from the search roots or rebuild the library that asks for it, then run `plan` again. If both are needed, test that they work together. `plan` gives the same message |
+
 ## The check passes, but the program does not start
 
 `check` reads files and does not run them. Look for these causes:

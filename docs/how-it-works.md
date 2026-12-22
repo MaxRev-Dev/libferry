@@ -21,8 +21,8 @@ flowchart LR
 - `apply` does exactly what the plan says. It works in a temporary folder and
   moves the result into place only after verifying it.
 - `check` needs neither the plan nor the source files. Give it the finished folder
-  and the same target, preset and config file, even after moving the bundle or on
-  another machine.
+  and the same target, preset, config file and rename flags, even after moving the
+  bundle or on another machine.
 
 ## Which libraries are bundled
 

@@ -22,8 +22,10 @@ On Linux, `plan` warns about an empty search path entry in the four `*_wrap.so`
 files. This is expected: their build leaves a trailing colon, which `apply`
 removes.
 
-gdal.netcore should keep its own `verify` step: `libferry check` does not report
-an old, unrenamed copy of a library left beside the renamed one.
+`libferry check` now warns about an old, unrenamed copy of a library left beside
+the renamed one, if it gets the rename settings. The trial did not cover this.
+gdal.netcore should keep its own `verify` step until it has tried it. It is a
+warning, so `check` still exits with 0.
 
 This page describes how libferry would take over the copy, rename and verify
 steps of [gdal.netcore](https://github.com/MaxRev-Dev/gdal.netcore). It is based
@@ -133,7 +135,8 @@ libferry plan --target win-x64 --preset nuget \
   --rename suffix --suffix=-maxrev \
   --output "$WORK/win" --plan-file "$WORK/win.json"
 libferry apply --plan-file "$WORK/win.json"
-libferry check --target win-x64 --preset nuget --output "$WORK/win"
+libferry check --target win-x64 --preset nuget --suffix=-maxrev \
+  --output "$WORK/win"
 ```
 
 Add the other wrappers, runtime DLLs and tools as further `--seed` flags, and
