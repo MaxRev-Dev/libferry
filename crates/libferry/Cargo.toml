@@ -4,7 +4,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Cross-platform native dependency bundling"
+repository.workspace = true
+description = "Bundles native programs and libraries with the shared libraries they need, for Linux, macOS and Windows"
+documentation = "https://github.com/MaxRev-Dev/libferry/blob/main/docs/library.md"
+readme = "README.md"
+keywords = ["elf", "mach-o", "pe", "bundle", "shared-library"]
+categories = ["development-tools::build-utils"]
+# Compares files of the whole repository.
+exclude = ["tests/workspace.rs"]
+
+# docs.rs has no network, but LIEF's build script downloads a library. rustdoc does
+# not link, so any path keeps the script from downloading. Only docs.rs reads this.
+[package.metadata.docs.rs]
+cargo-args = ["--config", "env.LIEF_RUST_PRECOMPILED='/not-needed-for-docs'"]
 
 [dependencies]
 lief = "=1.0.0"

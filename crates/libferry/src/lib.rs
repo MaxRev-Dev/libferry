@@ -74,6 +74,11 @@ mod sign;
 #[cfg(test)]
 mod tests;
 
+/// Compiles the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 pub mod config;
 pub mod model;
 
