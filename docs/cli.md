@@ -34,6 +34,20 @@ roots, and changes nothing.
 libferry check --target RID --output DIR
 ```
 
+If the bundle was planned with `--rename`, `--suffix` or `--keep`, pass the same
+flags or config file, so that `check` knows which names were changed. It does not
+guess them. `check` in v0.1.0 does not have these flags.
+
+Two of its warnings are about file names. Warnings do not change the exit code:
+
+- **`unrenamed copy left beside NAME`**: a library sits next to its renamed copy,
+  for example `libb.so.1` next to `libb-vendor.so.1`. It is often left from an
+  older build.
+- **`more than one version of a library`**: for example `libb.so.1` and
+  `libb.so.2`. This is for Linux and macOS, and `plan` prints it too.
+
+[Limits](limits.md#all-targets) lists what these warnings miss.
+
 ## Flags
 
 | Flag | Commands | Meaning |
@@ -45,9 +59,9 @@ libferry check --target RID --output DIR
 | `--seed FILE` | plan | Seed file. Repeatable |
 | `--search-root DIR` | plan | Search folder, tried in order. Repeatable |
 | `--redist-root DIR` | plan | Folder with Visual C++ redistributable DLLs. Repeatable |
-| `--rename MODE` | plan | `none`, `suffix` or `hash` |
-| `--suffix TEXT` | plan | Suffix starting with a hyphen, such as `-vendor`. Implies `--rename suffix`. Write `--suffix=-vendor` |
-| `--keep GLOB` | plan | File names not to rename (`*` and `?` wildcards). Repeatable |
+| `--rename MODE` | plan, check | `none`, `suffix` or `hash` |
+| `--suffix TEXT` | plan, check | Suffix starting with a hyphen, such as `-vendor`. Implies `--rename suffix`. Write `--suffix=-vendor` |
+| `--keep GLOB` | plan, check | File names not to rename (`*` and `?` wildcards). Repeatable |
 | `--allow-pe-signature-loss` | plan | Allow removing Authenticode signatures from Windows files that must be edited |
 | `--allow-macho-signature-loss` | plan | Allow replacing a real macOS signature or entitlements with an ad-hoc signature |
 | `--plan-file FILE` | plan, apply | Plan file: new for plan, existing for apply |
@@ -92,7 +106,7 @@ libferry plan --target win-x64 --seed "$SDK/foo.dll" \
   --rename suffix --suffix=-vendor --output "$WORK/win" \
   --plan-file "$WORK/win.json"
 libferry apply --plan-file "$WORK/win.json"
-libferry check --target win-x64 --output "$WORK/win"
+libferry check --target win-x64 --suffix=-vendor --output "$WORK/win"
 ```
 
 For extra data files and plugins, see

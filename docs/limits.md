@@ -7,6 +7,19 @@
   libraries as seeds or plugin extras.
 - `check` reads files. It does not prove that the bundle loads or runs; test
   that separately with binaries you trust.
+- `check` reports an unrenamed copy only if the renamed library is in the same
+  folder. An unrenamed library on its own is not reported, because it may be a
+  seed. Files renamed with another suffix are not recognized. In hash mode, any
+  16 hex characters in the right place count as a hash, because `check` does not
+  have the original file to compare.
+- Two versions of a library are found by file name: the numbers after `.so` on
+  Linux and before `.dylib` on macOS. A shorter version beside a longer one, such
+  as 1 and 1.2, is taken for the same version. Numbers elsewhere in the name, as in
+  `libfoo-3.3.so`, are not compared. Windows names have no fixed place for a
+  version, so Windows DLLs are not compared.
+- To compare the versions of renamed files, `check` needs the rename settings too.
+  Without them, `libfoo-HASH1.so.1` and `libfoo-HASH2.so.2` look like different
+  libraries.
 - Name clashes are judged by the target's rules: Windows and macOS names ignore
   case, Linux names do not. The file system you build on must be able to hold the
   names.
