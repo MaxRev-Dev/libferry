@@ -140,21 +140,19 @@ fn windows_system_libraries_follow_the_target_architecture() {
         ("windows:wmvcore.dll", false, true, false),
         ("windows:aadauthhelper.dll", false, false, true),
         // Windows components, although the Visual C++ name patterns match them.
-        ("windows:mfcaptureengine.dll", false, false, true),
-        ("windows:mfcore.dll", false, false, true),
-        ("windows:msvcp110_win.dll", false, false, true),
+        ("windows:mfc42.dll", false, true, true),
+        ("windows:mfc42u.dll", false, true, true),
+        ("windows:mfcaptureengine.dll", false, true, true),
+        ("windows:mfcore.dll", false, true, true),
+        ("windows:mfcsubs.dll", false, true, true),
+        ("windows:msvcp110_win.dll", false, true, true),
+        ("windows:msvcp60.dll", false, true, true),
     ] {
         assert_eq!(x64.contains(&(id.into(), hard)), on_x64, "win-x64 {id}");
         assert_eq!(
             arm64.contains(&(id.into(), hard)),
             on_arm64,
             "win-arm64 {id}"
-        );
-    }
-    for name in ["mfc42.dll", "mfc42u.dll", "mfcsubs.dll", "msvcp60.dll"] {
-        assert!(
-            arm64.contains(&(format!("windows:{name}"), false)),
-            "{name}"
         );
     }
     let hard = |rules: &BTreeSet<(String, bool)>| {
@@ -557,7 +555,7 @@ fn destination_case_collisions_depend_on_target_not_build_host() {
 fn saved_plan_with_changed_or_missing_policy_version_requires_replanning() {
     let mut plan: serde_json::Value =
         serde_json::from_str(&sample_plan().to_json().unwrap()).unwrap();
-    for version in [Some(1), None] {
+    for version in [Some(1), Some(3), None] {
         if let Some(version) = version {
             plan["policy_version"] = version.into();
         } else {
@@ -565,7 +563,7 @@ fn saved_plan_with_changed_or_missing_policy_version_requires_replanning() {
         }
         let error = Plan::from_json(&plan.to_string()).unwrap_err().to_string();
         assert!(error.contains("policy data changed"), "{error}");
-        assert!(error.contains("current version 3"), "{error}");
+        assert!(error.contains("current version 4"), "{error}");
         assert!(error.contains("re-run libferry plan"), "{error}");
     }
 }

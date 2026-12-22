@@ -474,3 +474,16 @@ fn win_arm64_plan_apply_and_check_report_pe_edits() {
     let help = invoke(&["plan", "--help"]);
     assert!(String::from_utf8_lossy(&help.stdout).contains("win-arm64"));
 }
+
+#[test]
+fn version_names_the_program() {
+    let output = Command::new(env!("CARGO_BIN_EXE_libferry"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!("libferry ", env!("CARGO_PKG_VERSION"))
+    );
+}

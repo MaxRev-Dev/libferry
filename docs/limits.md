@@ -24,6 +24,8 @@
   values for `$LIB` and `$PLATFORM` are not guessed. As in glibc, `$ORIGIN` is the
   real folder of a program, but the folder of the symlink for a library that was
   found through one.
+- An empty entry in a stored search path, often left by a trailing colon, means
+  the current directory. `plan` ignores it with a warning, and `apply` removes it.
 - Long new names or search paths can make `apply` refuse an edit with
   `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
   on systems with large memory pages. Use a shorter suffix.

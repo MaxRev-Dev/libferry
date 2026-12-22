@@ -1026,35 +1026,47 @@ fn a_load_configuration_without_hybrid_metadata_can_be_edited() {
     }
 }
 
+/// Makes `b-dependency.dll` import `name` instead of `c-dependency.dll`.
+fn with_dependency(root: &Path, target: Target, name: &str) {
+    use libferry::model::{Edits, ImportKind, ImportRename};
+    let old = "c-dependency.dll";
+    LiefBackend
+        .edit(
+            &root.join("input/b-dependency.dll"),
+            target,
+            &Edits {
+                imports: vec![ImportRename {
+                    old_name: old.into(),
+                    new_name: name.into(),
+                    kind: ImportKind::Normal,
+                }],
+                pe_backend: Some(if name.len() <= old.len() {
+                    PeEditBackend::InPlace
+                } else {
+                    PeEditBackend::AppendedSection
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
+fn on_both_targets<'a>(names: &'a [&'a str]) -> impl Iterator<Item = (Target, &'a str)> {
+    TARGETS
+        .into_iter()
+        .flat_map(move |target| names.iter().map(move |&name| (target, name)))
+}
+
 // The copies of the system DLL have another case than the import, and one is in
 // the folder that Visual C++ runtime names are looked up in first.
 #[test]
 fn system_dlls_are_left_out_with_a_warning_about_local_copies() {
-    use libferry::model::{Edits, ImportKind, ImportRename};
-    for (target, name) in [
-        (Target::WinX64, "d3d11.dll"),
-        (Target::WinArm64, "d3d11.dll"),
-        (Target::WinArm64, "mfcore.dll"),
-        (Target::WinArm64, "msvcp110_win.dll"),
-    ] {
+    let name = "d3d11.dll";
+    for target in TARGETS {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let mut config = setup(&root, target);
-        LiefBackend
-            .edit(
-                &root.join("input/b-dependency.dll"),
-                target,
-                &Edits {
-                    imports: vec![ImportRename {
-                        old_name: "c-dependency.dll".into(),
-                        new_name: name.into(),
-                        kind: ImportKind::Normal,
-                    }],
-                    pe_backend: Some(PeEditBackend::InPlace),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        with_dependency(&root, target, name);
         let copy = name.to_ascii_uppercase();
         let redist = root.join("redist");
         fs::create_dir(&redist).unwrap();
@@ -1069,12 +1081,12 @@ fn system_dlls_are_left_out_with_a_warning_about_local_copies() {
         config.rename.mode = RenameMode::Suffix;
         config.rename.suffix = Some("-test".into());
         let bundle = plan(&config).unwrap();
-        assert_eq!(bundle.files.len(), 2, "{target} {name}");
+        assert_eq!(bundle.files.len(), 2, "{target}");
         assert!(
             bundle.warnings.iter().any(|w| {
                 w.message.contains(&copy) && w.message.contains(&format!("windows:{name}"))
             }),
-            "{target} {name}: {:?}",
+            "{target}: {:?}",
             bundle.warnings
         );
         apply(&bundle).unwrap();
@@ -1127,5 +1139,74 @@ fn files_with_an_unreadable_load_configuration_are_copied_but_not_edited() {
             );
             assert_eq!(error.0.binary.as_deref(), Some(source.as_path()));
         }
+    }
+}
+
+#[test]
+fn windows_components_with_runtime_like_names_are_left_to_windows() {
+    for (target, name) in on_both_targets(&[
+        "mfc42.dll",
+        "mfc42u.dll",
+        "mfcaptureengine.dll",
+        "mfcore.dll",
+        "mfcsubs.dll",
+        "msvcp110_win.dll",
+        "msvcp60.dll",
+    ]) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root, target);
+        with_dependency(&root, target, name);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let redist = root.join("redist");
+        fs::create_dir(&redist).unwrap();
+        fs::copy(root.join("input/c-dependency.dll"), redist.join(name)).unwrap();
+        config.redist_roots.push(redist);
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 2, "{target} {name}");
+        assert_eq!(bundle.warnings, [], "{target} {name}");
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success(), "{target} {name}");
+
+        config.output = root.join("local-copy");
+        let copy = root.join("input").join(name);
+        fs::copy(root.join("input/c-dependency.dll"), &copy).unwrap();
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 2, "{target} {name}");
+        assert_eq!(bundle.warnings.len(), 1, "{target} {name}");
+        let warning = &bundle.warnings[0].message;
+        assert!(
+            warning.contains(&format!("local copy {}", copy.display())),
+            "{warning}"
+        );
+        assert!(warning.contains(&format!("windows:{name}")), "{warning}");
+    }
+}
+
+#[test]
+fn redistributable_runtimes_come_from_the_redist_roots_unrenamed() {
+    for (target, name) in on_both_targets(&["msvcp140.dll", "mfc140u.dll"]) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root, target);
+        with_dependency(&root, target, name);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let error = plan(&config).unwrap_err();
+        assert_eq!(error.0.dependency.as_deref(), Some(name));
+        // The redist root wins over a copy next to the importer.
+        let redist = root.join("redist");
+        fs::create_dir(&redist).unwrap();
+        for directory in [&redist, &root.join("input")] {
+            fs::copy(root.join("input/c-dependency.dll"), directory.join(name)).unwrap();
+        }
+        config.redist_roots.push(redist.clone());
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 3, "{target} {name}");
+        let runtime = bundle.files.iter().find(|f| f.destination == name).unwrap();
+        assert_eq!(runtime.source, redist.join(name));
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success(), "{target} {name}");
     }
 }

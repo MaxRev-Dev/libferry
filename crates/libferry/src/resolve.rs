@@ -156,7 +156,25 @@ pub(crate) fn discover(
         let metadata = if let Some(node) = nodes.get(&source) {
             node.metadata.clone()
         } else {
-            inspect(config, &source, warnings)?
+            let metadata = inspect(config, &source, warnings)?;
+            if metadata.format == BinaryFormat::Elf
+                && metadata
+                    .rpath
+                    .iter()
+                    .chain(metadata.runpath.iter().flatten())
+                    .any(String::is_empty)
+            {
+                let mut warning = contextual(
+                    Error::new("empty ELF search path entry (the current directory) ignored"),
+                    config,
+                    &source,
+                    None,
+                )
+                .0;
+                warning.severity = Severity::Warning;
+                warnings.push(warning);
+            }
+            metadata
         };
         // glibc finds a program's $ORIGIN through /proc/self/exe, which names
         // the real file. A library keeps the directory it was opened from.

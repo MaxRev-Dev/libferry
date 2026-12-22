@@ -1,18 +1,26 @@
 # gdal.netcore mapping
 
-> **Draft.** The side-by-side trial is in progress. No integration has shipped,
-> and nothing here has been accepted by gdal.netcore.
+> **Draft.** The side-by-side trial passed. No integration has shipped, and
+> nothing here has been accepted by gdal.netcore.
 
-## Trial status (2026-12-21)
+## Trial status (2026-12-22)
 
-gdal.netcore's own `verify` and `smoke` scripts pass on libferry output for GDAL
-3.13.3 on `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`. The x64 runs were
-emulated. On `win-x64`, all 70 DLLs are byte-identical to the output of
-gdal.netcore's own renamer, but they have not been loaded on Windows, and Windows
-tools have not been tried.
+The input was fresh GDAL 3.13.4 build output, taken before gdal.netcore's own
+rename step, with the suffix `-maxrev`. `plan`, `apply` and `check` pass on all
+five targets.
 
-The input was published packages from before gdal.netcore started renaming
-libraries, not fresh build output.
+| Target | Result |
+|---|---|
+| `linux-x64`, `linux-arm64` | gdal.netcore's `verify` and `smoke` scripts pass. Names, dependencies, version requirements and symbols equal its own output in all 108 files |
+| `osx-x64`, `osx-arm64` | `verify` and `smoke` pass, and the symbol tables are unchanged |
+| `win-x64` | All 83 DLLs and 29 tools are byte-identical to gdal.netcore's packages, which passed their tests on Windows |
+
+The `linux-x64` and `osx-x64` scripts ran emulated on an Apple Silicon Mac, not on
+x64 machines. The Arm targets ran natively.
+
+On Linux, `plan` warns about an empty search path entry in the four `*_wrap.so`
+files. This is expected: their build leaves a trailing colon, which `apply`
+removes.
 
 gdal.netcore should keep its own `verify` step: `libferry check` does not report
 an old, unrenamed copy of a library left beside the renamed one.

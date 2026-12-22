@@ -6,11 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `win-arm64` as a target and as a system to run libferry on. It has not been run
+  on real Windows ARM hardware yet. ARM64X files are copied but not edited.
+
+### Fixed
+
+- `win-x64` refuses ARM64EC files, which do not run on x64 Windows.
+- Windows files with an unreadable load configuration are copied but no longer
+  edited, because libferry cannot tell whether they are ARM64EC or ARM64X files.
+
+## [0.1.0] - 2026-12-22
+
+First release.
+
+### Added
+
 - Rust library and `libferry` command-line tool with `plan`, `apply` and `check`.
 - ELF (glibc), PE and Mach-O bundling for `linux-x64`, `linux-arm64`,
   `osx-x64`, `osx-arm64` and `win-x64`, from any of these systems.
-- `win-arm64` as a target and as a system to run libferry on. It has not been run
-  on real Windows ARM hardware yet. ARM64X files are copied but not edited.
 - Deterministic JSON plans with source checksums; apply refuses changed sources
   and existing outputs.
 - Standalone check of a moved bundle, with optional JSON output.
@@ -19,11 +32,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   config and custom preset files.
 - Extra data files, data folders and native plugins.
 - Versioned system library policies.
+- Guides with diagrams, a troubleshooting page and a logo.
 - Verification of every edited file, including the targets of re-exported Mach-O
   symbols.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
 
-### Fixed
-
-- `win-x64` refuses ARM64EC files, which do not run on x64 Windows.
+[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MaxRev-Dev/libferry/releases/tag/v0.1.0
