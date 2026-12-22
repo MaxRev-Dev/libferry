@@ -4,6 +4,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `Error::kind` tells failures apart, such as invalid settings, a missing dependency, a
+  changed input, an unsupported edit or an I/O error. `Error::io_kind` gives the kind of
+  the I/O error.
+- `Seed::new`, `Extra::new` and `PathMapping::new`.
+- License files, a README and package details for both crates.
+
+### Fixed
+
+- `Plan::save` accepts a file name without a folder, such as `plan.json`.
+- `plan` reports an error instead of panicking if an input is replaced while planning.
+
+### Breaking for Rust users
+
+The command line and the saved plan format are unchanged.
+
+- The modules `backend` and `sign` are private, and so are `BinaryMetadata`, `Import`,
+  `SignatureState` and `Plan::new`. Use `plan`, `apply` and `check`.
+- `Error` has no public field and no serde support. Use `Error::diagnostic` or
+  `Error::into_diagnostic`. `Diagnostic` can be printed and serialized.
+- Most public types are `#[non_exhaustive]`. Use the new constructors instead of struct
+  literals, and add a `_` arm when you match an enum. `ConfigPatch`, `RenamePatch`,
+  `LayoutPatch` and `PolicyPatch` can still be written with `..Default::default()`.
+  `FileKind` and `Severity` can still be matched without a `_` arm.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

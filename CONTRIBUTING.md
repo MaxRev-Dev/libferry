@@ -40,6 +40,19 @@ cargo build --workspace --locked
 
 CI runs on native machines for all six targets.
 
+Tests that need the private parts of the library are in `crates/libferry/src/tests`.
+The others use the public API and are in `crates/libferry/tests`.
+
+### Packages
+
+`python3 scripts/test-packages.py` (Python 3.12) makes both crates.io packages, unpacks
+them outside the repository, and builds and tests them there. It uploads nothing. CI
+runs it too. The package of the command line has no tests, because they use the
+library's test binaries; the script adds them.
+
+Each package needs its own copy of `LICENSE-MIT` and `LICENSE-APACHE`. A test fails if
+a copy differs from the file at the root.
+
 ### Docker
 
 To test Linux arm64 from macOS, build one job at a time to limit memory use:
@@ -58,6 +71,10 @@ them, run `crates/libferry/tests/fixtures/build.sh` on macOS with Zig 0.15.2,
 `lipo` and Apple clang. Tests cover preparing bundles for every format, loading moved native
 bundles, bad edits, changed sources, unsafe destinations, identity mismatches and
 preset layouts.
+
+`fixtures/plans` holds plans saved by the v0.3.0 release. They prove that newer versions
+still read them, so never regenerate them. Add plans of a newer version beside them when
+plans get new content.
 
 ### Real-world tests
 
@@ -94,14 +111,27 @@ the suffix `-vendor` (change with `--suffix`). It exits 1 on other differences
 unless you pass `--allow-differences`. It does not compare data files and does
 not replace `libferry check`.
 
-## Release archives
+## Releases
 
-1. Set the version in `Cargo.toml`, update `Cargo.lock` and `CHANGELOG.md`, and
-   merge. Wait for CI on `main`.
+1. Set the version in `Cargo.toml` and the version of the `libferry` dependency in
+   `crates/libferry-cli/Cargo.toml`. A test fails if they differ. Update `Cargo.lock`
+   and `CHANGELOG.md`, and merge. Wait for CI on `main`.
 2. Push a tag with the same version, for example `v0.1.0`.
 3. `release.yml` builds `libferry-RID.tar.gz` for each system, with a SHA-256 file
    and license notices, and attaches them to a draft GitHub release.
 4. Review the draft, then publish it.
+5. Publish the crates by hand from the tagged commit, the library first. The command
+   line needs the new library version, so it cannot be published before:
+
+   ```sh
+   cargo publish --locked -p libferry
+   cargo publish --locked -p libferry-cli
+   ```
+
+   A published version cannot be replaced, only yanked.
+6. Look at `https://docs.rs/crate/libferry/VERSION/builds`. docs.rs has no network, so
+   `package.metadata.docs.rs` in the library's `Cargo.toml` stops LIEF's download.
+   `scripts/test-packages.py` builds the documentation with the same arguments.
 
 Starting `release.yml` by hand only builds the archives. It copies
 `docs/policies.md` into them, so keep that path.
