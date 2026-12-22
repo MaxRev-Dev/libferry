@@ -17,6 +17,9 @@
   as 1 and 1.2, is taken for the same version. Numbers elsewhere in the name, as in
   `libfoo-3.3.so`, are not compared. Windows names have no fixed place for a
   version, so Windows DLLs are not compared.
+- To compare the versions of renamed files, `check` needs the rename settings too.
+  Without them, `libfoo-HASH1.so.1` and `libfoo-HASH2.so.2` look like different
+  libraries.
 - Name clashes are judged by the target's rules: Windows and macOS names ignore
   case, Linux names do not. The file system you build on must be able to hold the
   names.
