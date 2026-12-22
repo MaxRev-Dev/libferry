@@ -61,6 +61,9 @@ selected for you.
 cargo install --locked --path crates/libferry-cli
 ```
 
+Without a checkout, `cargo install --locked libferry-cli` installs the newest version
+that is on crates.io, if there is one.
+
 The build downloads a precompiled copy of
 [LIEF](https://github.com/lief-project/LIEF), the library that reads and edits
 binaries.
