@@ -4,10 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
-- `win-arm64` as a target and as a system to run libferry on. ARM64X
-  files are copied but not edited.
+- `win-arm64` as a target and as a system to run libferry on. ARM64X files
+  are copied but not edited.
 - `check` warns about an unrenamed library left beside its renamed copy. It takes
   `--rename`, `--suffix` and `--keep` for this, or the config file.
 - `check` and `plan` warn when a Linux or macOS bundle holds two versions of one
@@ -42,5 +44,6 @@ First release.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
 
-[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MaxRev-Dev/libferry/releases/tag/v0.1.0

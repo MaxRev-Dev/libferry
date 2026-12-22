@@ -41,8 +41,7 @@ process has already loaded.
 Download the archive for your system from the
 [latest release](https://github.com/MaxRev-Dev/libferry/releases/latest) and
 unpack it. It holds one program, `libferry`, and the license files. The Linux
-builds need glibc 2.34 or later (Ubuntu 22.04, Debian 12). v0.1.0 has no
-`win-arm64` support; build from source for that.
+builds need glibc 2.34 or later (Ubuntu 22.04, Debian 12).
 
 Each archive comes with a SHA-256 file. You can also confirm that it was built by
 this repository with the [GitHub CLI](https://cli.github.com/):
@@ -79,7 +78,7 @@ libferry plan --target linux-arm64 --seed "$FIXTURE/liba.so" \
   --output "$WORK/bundle" --plan-file "$WORK/plan.json"
 libferry apply --plan-file "$WORK/plan.json"
 mv "$WORK/bundle" "$WORK/relocated"
-libferry check --target linux-arm64 --output "$WORK/relocated"
+libferry check --target linux-arm64 --suffix=-vendor --output "$WORK/relocated"
 ```
 
 A seed is a file you want in the bundle. A search root is a folder where
