@@ -313,11 +313,10 @@ pub fn plan(config: &Config) -> Result<Plan> {
             &mut warnings,
         )?);
     }
-    let libraries = files
+    let native = files
         .iter()
-        .filter(|file| file.role != FileRole::Executable)
         .map(|file| (file.destination.as_str(), file.source.as_path()));
-    warnings.extend(crate::check::names::repeated_versions(&config, libraries));
+    warnings.extend(crate::check::names::repeated_versions(&config, native));
     plan_data(&config, &mut files)?;
     Plan::new(config, files, warnings)
 }

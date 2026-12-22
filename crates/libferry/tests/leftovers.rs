@@ -424,13 +424,14 @@ fn versions_are_compared_by_the_names_before_renaming() {
 
 #[test]
 fn aliases_and_other_libraries_are_not_two_versions() {
-    let linux: [&[&str]; 6] = [
+    let linux: [&[&str]; 7] = [
         &["libfoo.so", "libfoo.so.1", "libfoo.so.1.2.3"],
         &["libfoo2.so.1", "libfoo3.so.2", "libfoo.so.3"],
         &["libfoo-3.3.so", "libfoo-3.2.so"],
         &["libhdf5.so.320", "libhdf5_hl.so.310", "libhdf.so.10"],
         &["libFoo.so.1", "libfoo.so.2"],
         &["libfoo.so.1", "libfoo.so.beta"],
+        &["libfoo.so.1", "libfoo.so..2"],
     ];
     for names in linux {
         let found = versions(Target::LinuxX64, names, &Rename::default());
@@ -556,4 +557,44 @@ fn hash_made_of_digits_is_not_a_version() {
     let names = names.each_ref().map(String::as_str);
     let found = versions(Target::OsxX64, &names, &rename);
     assert_eq!(found, Some(names.join(", ")));
+}
+
+#[test]
+fn suffix_case_follows_the_target() {
+    let rename = suffix("-MaxVer");
+    for (target, old, new) in [
+        (Target::OsxArm64, "libfoo.1.dylib", "libfoo-MaxVer.1.dylib"),
+        (Target::OsxX64, "libfoo.1.dylib", "libFoo-maxver.1.dylib"),
+        (Target::WinX64, "foo.dll", "foo-MaxVer.dll"),
+        (Target::WinArm64, "Foo.dll", "foo-MAXVER.DLL"),
+        (Target::LinuxX64, "libfoo.so.1", "libfoo-MaxVer.so.1"),
+    ] {
+        assert_eq!(copies(target, &[old, new], &rename), [old], "{target}");
+    }
+    let names = ["libfoo-MaxVer.2.dylib", "libfoo.1.dylib"];
+    let found = versions(Target::OsxArm64, &names, &rename);
+    assert_eq!(found, Some(names.join(", ")));
+    let names = ["libfoo.so.1", "libfoo-maxver.so.1"];
+    assert!(copies(Target::LinuxX64, &names, &rename).is_empty());
+}
+
+#[test]
+fn plan_compares_the_versions_of_plugins() {
+    let names = ["libfoo.so.1", "libfoo.so.2"];
+    let (temp, mut config) = bundle(Target::LinuxX64, &names);
+    let root = temp.path().canonicalize().unwrap();
+    config.output = root.join("again");
+    config.extras = (0..2)
+        .map(|i| Extra {
+            source: root.join(format!("input-{i}")).join(names[i]),
+            kind: ExtraKind::Plugin,
+            destination: format!("plugins/{}", names[i]),
+        })
+        .collect();
+    let planned = plan(&config).unwrap();
+    assert_eq!(planned.warnings.len(), 1);
+    let expected = "plugins/libfoo.so.1, plugins/libfoo.so.2;";
+    assert!(planned.warnings[0].message.contains(expected));
+    apply(&planned).unwrap();
+    assert_eq!(warnings(&config).len(), 1);
 }

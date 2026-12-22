@@ -363,11 +363,10 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         }
     }
     findings.extend(names::unrenamed_copies(config, &members)?);
-    let libraries = members
+    let files = members
         .values()
-        .filter(|(_, _, metadata)| metadata.role == FileRole::Library)
         .map(|(destination, path, _)| (destination.as_str(), path.as_path()));
-    findings.extend(names::repeated_versions(config, libraries));
+    findings.extend(names::repeated_versions(config, files));
     findings.sort();
     Ok(CheckReport::new(findings))
 }

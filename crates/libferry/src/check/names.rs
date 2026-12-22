@@ -2,7 +2,7 @@
 
 use crate::{
     Config,
-    config::{ExtraKind, RenameMode},
+    config::RenameMode,
     model::{BinaryFormat, BinaryMetadata, Diagnostic, Error, Result, Severity, Target},
     plan::{in_dir, leaf, parent_dir, renameable, stem_len, suffixed_name},
     resolve::contextual,
@@ -43,7 +43,7 @@ fn original_name(config: &Config, name: &str) -> Option<String> {
     })
 }
 
-/// Whether the configuration names this file as a seed or plugin.
+/// Whether the configuration names this native file as a seed or plugin.
 fn is_public(config: &Config, destination: &str) -> bool {
     let same =
         |a: &str, b: &str| config.target.destination_key(a) == config.target.destination_key(b);
@@ -56,7 +56,7 @@ fn is_public(config: &Config, destination: &str) -> bool {
     }) || config
         .extras
         .iter()
-        .any(|extra| extra.kind == ExtraKind::Plugin && same(&extra.destination, destination))
+        .any(|extra| same(&extra.destination, destination))
 }
 
 /// Libraries that the rename settings cover, but that kept their name although
@@ -104,14 +104,14 @@ fn library_version(target: Target, name: &str) -> Option<(String, Vec<String>)> 
 }
 
 /// Libraries that are present in versions that differ. A shorter version, such
-/// as 1 beside 1.2, is an alias of the longer one. `libraries` holds destinations
-/// and the paths to report.
+/// as 1 beside 1.2, is an alias of the longer one. `files` holds the destinations
+/// of native files and the paths to report.
 pub(crate) fn repeated_versions<'a>(
     config: &Config,
-    libraries: impl Iterator<Item = (&'a str, &'a Path)>,
+    files: impl Iterator<Item = (&'a str, &'a Path)>,
 ) -> Vec<Diagnostic> {
     let mut groups = BTreeMap::<String, BTreeMap<_, _>>::new();
-    for (destination, path) in libraries {
+    for (destination, path) in files {
         let key = config.target.destination_key(destination);
         let name = original_name(config, leaf(&key)).unwrap_or_else(|| leaf(&key).to_owned());
         if let Some((stem, version)) = library_version(config.target, &name) {
