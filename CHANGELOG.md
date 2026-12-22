@@ -6,8 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `win-arm64` as a target and as a system to run libferry on. It has not been run
-  on real Windows ARM hardware yet. ARM64X files are copied but not edited.
+- `win-arm64` as a target and as a system to run libferry on. ARM64X
+  files are copied but not edited.
 
 ### Fixed
 

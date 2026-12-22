@@ -108,7 +108,7 @@ Any supported system can build a bundle for any of these targets. The names are
 | Mach-O | `osx-x64`, `osx-arm64` | macOS |
 | PE | `win-x64`, `win-arm64` | Windows 10 or later |
 
-`win-arm64` has not been run on real Windows ARM hardware yet. See
+`win-arm64` is tested on Windows ARM with small sample DLLs only. See
 [limits](docs/limits.md#windows-pe).
 
 A preset decides where files go inside the bundle.
