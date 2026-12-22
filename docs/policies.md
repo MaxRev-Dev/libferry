@@ -43,11 +43,32 @@ Derived from delvewheel 1.13.4's published
 The x64 common Windows system list is a soft exclusion; hard exclusions
 include API sets, KnownDLLs/common core loader components and UCRT. API-set
 hard exclusions use the `api-ms-win-*.dll` and `ext-ms-*.dll` prefixes, not
-all DLL names starting with `api-`. VC redistributable patterns are removed from soft exclusions and kept from
-renaming. Do not adopt Python-specific or optional-import exceptions.
+all DLL names starting with `api-`. DLLs that match the VC redistributable
+patterns are kept from renaming. Four Windows files in the upstream list also
+match them and stay soft exclusions: `mfc42.dll`, `mfc42u.dll`, `mfcsubs.dll` and
+`msvcp60.dll`. Do not adopt Python-specific or optional-import exceptions.
 Explicit roots (including VC redist roots) supply non-system DLLs.
 [MIT notice](../crates/libferry/data/policies/DELVEWHEEL-LICENSE) (original source
 SHA-256 `e43d93da16aa3b61ef0969fff2130b135984859a05664fbce423ad126688c5d3`).
+
+Three soft exclusions are not in the upstream x64 list, which also covers Windows
+7: `mfcaptureengine.dll`, `mfcore.dll` and `msvcp110_win.dll`. Microsoft updates
+all three as x64 parts of Windows 10. They are in the "x64-based" section of the
+file lists of cumulative updates for its first and last versions:
+
+- Windows 10 RTM,
+  [KB5066837](https://support.microsoft.com/help/5066837),
+  [5066837.csv](https://download.microsoft.com/download/cd93ae6a-d022-4017-89e6-2dc6915f9a50/5066837.csv)
+  (SHA-256 `8090d6843a1445d3a016e45f5b9a2f9ce7e0ac4a70e4a87155439a70e228deae`).
+- Windows 10 22H2,
+  [KB5066791](https://support.microsoft.com/help/5066791),
+  [5066791.csv](https://download.microsoft.com/download/cd93ae6a-d022-4017-89e6-2dc6915f9a50/5066791.csv)
+  (SHA-256 `25ab419745702367e30d311deec77960068cb60ff28acfdaa4e9ce13bc15bad1`).
+
+The first two belong to Media Foundation, like `mf.dll` in the upstream list.
+Windows N editions need the
+[Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-10-11-n-february-2023-2aaf89b8-f9d3-4322-98d0-612c9bea9c01)
+for it.
 
 ## macos (schema 1)
 
