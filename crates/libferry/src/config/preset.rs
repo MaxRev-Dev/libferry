@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Layout, PolicyPatch, RenamePatch};
-use crate::model::{Result, SchemaVersion, Target, invalid_config};
+use super::{ConfigVersion, Layout, PolicyPatch, RenamePatch};
+use crate::model::{Result, Target, invalid_config};
 
 /// Settings of a preset for one target.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -24,8 +24,7 @@ pub struct PresetTarget {
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Preset {
-    /// Must be 1.
-    pub schema_version: SchemaVersion,
+    schema_version: ConfigVersion,
     /// Renaming defaults for all targets.
     #[serde(default)]
     pub rename: RenamePatch,

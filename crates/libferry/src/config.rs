@@ -11,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Error, ErrorKind, FileRole, Result, SchemaVersion, Target, TargetOs, invalid_config,
+    Error, ErrorKind, FileRole, Result, Target, TargetOs, format_version, invalid_config,
     require_absolute, safe_component, validate_relative_path,
 };
 
@@ -328,6 +328,11 @@ impl Layout {
     }
 }
 
+format_version! {
+    /// The `schema_version` of configuration files. Only version 1 exists.
+    ConfigVersion = 1, invalid_config
+}
+
 /// Explicit config-file or CLI fields. Absence means keep the previous value.
 /// The schema version is mandatory when parsing a TOML file.
 ///
@@ -351,7 +356,7 @@ impl Layout {
 #[serde(deny_unknown_fields)]
 pub struct ConfigPatch {
     /// Must be 1.
-    pub schema_version: SchemaVersion,
+    pub schema_version: ConfigVersion,
     /// Target platform. Required after merging.
     pub target: Option<Target>,
     /// Directory to create, or to check. Required after merging.

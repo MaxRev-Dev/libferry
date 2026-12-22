@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::ConfigVersion;
 use super::normalize_absolute_target;
-use crate::model::{Error, ErrorKind, Result, SchemaVersion, Target, invalid_config};
+use crate::model::{Error, ErrorKind, Result, Target, invalid_config};
 
 /// A saved effective system exclusion rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,7 +100,7 @@ impl Policy {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct LinuxPolicyData {
-    schema_version: SchemaVersion,
+    schema_version: ConfigVersion,
     id: String,
     pub(super) glibc_floor: String,
     glibcxx_floor: String,
@@ -145,7 +146,7 @@ fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Overlay {
-        schema_version: SchemaVersion,
+        schema_version: ConfigVersion,
         id: String,
         soft: Vec<String>,
     }
@@ -191,7 +192,7 @@ fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForeignPolicyData {
-    schema_version: SchemaVersion,
+    schema_version: ConfigVersion,
     id: String,
     hard: Vec<String>,
     soft: Vec<String>,

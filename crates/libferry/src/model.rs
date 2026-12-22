@@ -12,32 +12,50 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
-/// The only schema version accepted in TOML configs, presets and JSON plans.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Defines the version field of one file format. Each format has its own type, so that
+/// a new version of one does not affect the others.
+macro_rules! format_version {
+    ($(#[$doc:meta])* $name:ident = $current:literal, $invalid:path) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "u32", into = "u32")]
+        #[non_exhaustive]
+        pub struct $name;
 
-/// The independently versioned TOML and JSON v1 schemas.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u32", into = "u32")]
-pub struct SchemaVersion;
+        impl TryFrom<u32> for $name {
+            type Error = $crate::Error;
 
-impl TryFrom<u32> for SchemaVersion {
-    type Error = Error;
-
-    fn try_from(version: u32) -> Result<Self> {
-        if version == SCHEMA_VERSION {
-            Ok(Self)
-        } else {
-            Err(invalid_config(format!(
-                "unsupported schema version {version}; expected {SCHEMA_VERSION}"
-            )))
+            fn try_from(version: u32) -> $crate::Result<Self> {
+                if version == $current {
+                    Ok(Self)
+                } else {
+                    Err($invalid(format!(
+                        "unsupported schema version {version}; expected {}",
+                        $current
+                    )))
+                }
+            }
         }
-    }
-}
 
-impl From<SchemaVersion> for u32 {
-    fn from(_: SchemaVersion) -> Self {
-        SCHEMA_VERSION
-    }
+        impl From<$name> for u32 {
+            fn from(_: $name) -> Self {
+                $current
+            }
+        }
+    };
+}
+pub(crate) use format_version;
+
+format_version! {
+    /// The `schema_version` of a saved [`Plan`]. Only version 1 exists.
+    ///
+    /// ```
+    /// use libferry::model::PlanVersion;
+    ///
+    /// assert_eq!(u32::from(PlanVersion::default()), 1);
+    /// assert!(PlanVersion::try_from(2).is_err());
+    /// ```
+    PlanVersion = 1, invalid_plan
 }
 
 /// A canonical supported target, independent of the host.
@@ -388,7 +406,7 @@ pub struct PlannedFile {
 #[non_exhaustive]
 pub struct Plan {
     /// Plan format version.
-    pub schema_version: SchemaVersion,
+    pub schema_version: PlanVersion,
     /// Version of the built-in policy data. A different version is rejected, so re-run planning.
     #[serde(default)]
     pub policy_version: u32,
@@ -416,7 +434,7 @@ impl Plan {
         warnings: Vec<Diagnostic>,
     ) -> Result<Self> {
         let mut plan = Self {
-            schema_version: SchemaVersion,
+            schema_version: PlanVersion,
             policy_version: POLICY_DATA_VERSION,
             target: config.target,
             output_root: config.output.clone(),
