@@ -28,7 +28,7 @@ main part of the message below.
 | `output already exists` | libferry never overwrites. Remove the old folder and apply again, or run `plan` again with a new `--output` and `--plan-file`. `plan` gives the same message |
 | `stale source` | A source file moved or changed after planning. Run `plan` again |
 | `policy data changed` | The plan was made by a libferry version with other system library lists. Run `plan` again |
-| `invalid PT_LOAD layout` | The new names or search paths do not fit safely in this Linux file. Plan again with a shorter suffix. If you rename by hash, use `--suffix` with a short text instead |
+| `invalid PT_LOAD layout` | The new search path or library names do not fit safely in this Linux program. Link it as PIE, or with a long placeholder path; see [limits](limits.md#linux-elf). A shorter suffix helps only if longer library names are the cause |
 | `insufficient Mach-O header padding` | Link the library again with `-Wl,-headerpad,0x1000` |
 
 ## When checking

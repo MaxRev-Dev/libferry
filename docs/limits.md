@@ -45,9 +45,16 @@
   program may load a library that someone else put there. If you must move it, use
   [`--omit-executable-search-path`](cli.md#programs-without-a-search-path) and provide
   the libraries another way.
-- Long new names or search paths can make `apply` refuse an edit with
-  `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
-  on systems with large memory pages. Use a shorter suffix.
+- `apply` can refuse to edit a program with `invalid PT_LOAD layout`. This was seen
+  with `linux-arm64` programs linked by LLD (also used by Zig) as non-PIE, that is,
+  for a fixed address, with its default 64 KB alignment. If the new search path does
+  not fit in the space of the old one, or there was none, the edit adds parts
+  aligned to only 4 KB. Such a file would not load on systems with 64 KB memory
+  pages, so libferry does not write the bundle. Much longer library names can have
+  the same effect. Link the program in one of these ways instead:
+  - as PIE (`-pie`);
+  - with `-Wl,-z,max-page-size=4096`, if it never runs on systems with larger pages;
+  - with a long placeholder path, such as `-Wl,-rpath,/` followed by 200 letters.
 - Requiring newer GLIBCXX or CXXABI versions than the policy expects produces a
   warning. Compatibility of GCC and other runtimes is your responsibility. See
   [policies](policies.md).
