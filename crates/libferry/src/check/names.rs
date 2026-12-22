@@ -23,24 +23,24 @@ fn warning(config: &Config, path: &Path, message: String) -> Diagnostic {
 
 /// The name before renaming, if `name` is one that the rename settings produce.
 /// The hash is known only by its form, because the original file is not here.
+///
+/// A suffix can end like a version (`-3.13`), so the renamed name does not show
+/// where the added text ends. Try every place where the text can start, and let
+/// the planner's naming decide.
 fn original_name(config: &Config, name: &str) -> Option<String> {
-    let format = config.target.format();
-    let (stem, rest) = name.split_at(stem_len(format, name));
-    let original = match config.rename.mode {
-        RenameMode::None => return None,
-        RenameMode::Suffix => {
-            let suffix = config.rename.suffix.as_deref()?;
-            stem.strip_suffix(&config.target.destination_key(suffix))?
-        }
-        RenameMode::Hash => {
-            let (original, hash) = stem.rsplit_once('-')?;
-            let digit = |b| matches!(b, b'0'..=b'9' | b'a'..=b'f');
-            (hash.len() == 16 && hash.bytes().all(digit)).then_some(original)?
-        }
-    };
-    let added = &stem[original.len()..];
-    let original = format!("{original}{rest}");
-    (suffixed_name(format, &original, added) == name).then_some(original)
+    let suffix = config.rename.suffix.as_deref().unwrap_or_default();
+    let suffix = config.target.destination_key(suffix);
+    name.match_indices('-').find_map(|(start, _)| {
+        let (before, tail) = name.split_at(start);
+        let digit = |b| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        let added = match config.rename.mode {
+            RenameMode::None => return None,
+            RenameMode::Suffix => tail.get(..suffix.len()).filter(|text| *text == suffix)?,
+            RenameMode::Hash => tail.get(..17).filter(|text| text[1..].bytes().all(digit))?,
+        };
+        let original = format!("{before}{}", &tail[added.len()..]);
+        (suffixed_name(config.target.format(), &original, added) == name).then_some(original)
+    })
 }
 
 /// Whether the configuration names this file as a seed or plugin.

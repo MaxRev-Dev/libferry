@@ -491,3 +491,69 @@ fn plan_records_two_versions_with_their_source() {
         assert_eq!(planned.files[0], plan(&config).unwrap().files[0]);
     }
 }
+
+#[test]
+fn suffix_that_ends_like_a_version_is_recognized() {
+    for text in ["-3.13", "-v1.2", "-1"] {
+        let rename = suffix(text);
+        for (target, old, new, other) in [
+            (
+                Target::LinuxX64,
+                "libfoo.so.1",
+                "libfoo@.so.1",
+                "libfoo@.so.2",
+            ),
+            (
+                Target::OsxArm64,
+                "libfoo.1.dylib",
+                "libfoo@.1.dylib",
+                "libfoo@.2.dylib",
+            ),
+            (Target::OsxX64, "libfoo.dylib", "libfoo@.dylib", ""),
+            (Target::WinX64, "foo.dll", "foo@.dll", ""),
+        ] {
+            let new = new.replace('@', text);
+            assert_eq!(copies(target, &[old, &new], &rename), [old], "{new}");
+            if !other.is_empty() {
+                let other = other.replace('@', text);
+                let expected = format!("{other}, {old}");
+                assert_eq!(versions(target, &[old, &other], &rename), Some(expected));
+            }
+        }
+    }
+}
+
+#[test]
+fn suffix_inside_the_name_of_a_library_is_not_removed() {
+    let vendor = suffix("-vendor");
+    for (old, new) in [
+        ("libfoo-vendor.so.1", "libfoo-vendor-vendor.so.1"),
+        ("libfoo-vendor-core.so.1", "libfoo-vendor-core-vendor.so.1"),
+    ] {
+        assert_eq!(copies(Target::LinuxX64, &[old, new], &vendor), [old]);
+    }
+    let names = ["libfoo-core-vendor.so.1", "libfoo-vendor-core-vendor.so.1"];
+    assert!(copies(Target::LinuxX64, &names, &vendor).is_empty());
+    // The two places where this suffix fits overlap. Only the second is right.
+    let names = ["libfoo-1.dylib", "libfoo-1-1-.dylib"];
+    assert_eq!(copies(Target::OsxX64, &names, &suffix("-1-")), [names[0]]);
+}
+
+#[test]
+fn hash_made_of_digits_is_not_a_version() {
+    let rename = hash();
+    let digits = "0123456789012345";
+    for (target, old, new) in [
+        (Target::LinuxX64, "libfoo.so.1.2", "libfoo-@.so.1.2"),
+        (Target::OsxX64, "libfoo.1.2.dylib", "libfoo-@.1.2.dylib"),
+        (Target::OsxArm64, "libfoo-3.3.dylib", "libfoo-3-@.3.dylib"),
+        (Target::WinX64, "foo-1.dll", "foo-1-@.dll"),
+    ] {
+        let new = new.replace('@', digits);
+        assert_eq!(copies(target, &[old, &new], &rename), [old]);
+    }
+    let names = [format!("libfoo-{digits}.2.dylib"), "libfoo.1.dylib".into()];
+    let names = names.each_ref().map(String::as_str);
+    let found = versions(Target::OsxX64, &names, &rename);
+    assert_eq!(found, Some(names.join(", ")));
+}
