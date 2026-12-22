@@ -28,7 +28,7 @@ pub(super) fn candidates(config: &Config, importer: &Path, name: &str) -> Result
         for entry in
             fs::read_dir(root).map_err(|e| io_error("read PE search directory", root, e))?
         {
-            let entry = entry.map_err(|e| Error::io(format!("read PE search entry: {e}"), &e))?;
+            let entry = entry.map_err(|e| Error::io(format!("read PE search entry: {e}"), e))?;
             if entry
                 .file_name()
                 .to_str()

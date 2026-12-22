@@ -46,7 +46,7 @@ pub(super) fn parse_macho(
         ));
     }
     let len = fs::metadata(path)
-        .map_err(|e| binary_io_error(path, target, "", &e))?
+        .map_err(|e| binary_io_error(path, target, "", e))?
         .len();
     if binary.segments().any(|s| {
         binary
@@ -66,7 +66,7 @@ fn binary_is_fat(path: &Path) -> Result<bool> {
     let mut magic = [0; 4];
     fs::File::open(path)
         .and_then(|mut f| f.read_exact(&mut magic))
-        .map_err(|e| Error::io(format!("read Mach-O header: {e}"), &e))?;
+        .map_err(|e| Error::io(format!("read Mach-O header: {e}"), e))?;
     Ok(matches!(
         magic,
         [0xca, 0xfe, 0xba, 0xbe]

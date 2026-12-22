@@ -20,7 +20,7 @@ use std::{
 };
 
 pub(crate) fn io_error(action: &str, path: &Path, error: std::io::Error) -> Error {
-    Error::io(format!("{action} {}: {error}", path.display()), &error)
+    Error::io(format!("{action} {}: {error}", path.display()), error)
 }
 
 pub(crate) fn basename(path: &Path) -> Result<String> {

@@ -3,6 +3,7 @@
 use libferry::config::{Config, ConfigPatch, Preset};
 use libferry::{Error, ErrorKind, Plan, Target, apply, check, plan};
 use std::{
+    error::Error as _,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -153,8 +154,13 @@ fn unreadable_input_is_not_a_damaged_one() {
         }
         let error = assert_kind(ws.plan(rid, seed, ""), ErrorKind::Io);
         assert_eq!(error.io_kind(), Some(io::ErrorKind::PermissionDenied));
-        let cause = fs::File::open(&path).unwrap_err().to_string();
-        assert!(error.to_string().contains(&cause), "{error}");
+        let cause = error.source().expect("the I/O error is the source");
+        let cause = cause.downcast_ref::<io::Error>().unwrap();
+        assert_eq!(
+            cause.raw_os_error(),
+            fs::File::open(&path).unwrap_err().raw_os_error()
+        );
+        assert!(error.to_string().contains(&cause.to_string()), "{error}");
         assert!(!error.to_string().contains("cannot parse"), "{error}");
     }
 }

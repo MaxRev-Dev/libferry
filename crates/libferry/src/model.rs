@@ -2,9 +2,10 @@
 
 use std::{
     collections::BTreeSet,
-    fmt,
+    fmt, io,
     path::{Path, PathBuf},
     str::FromStr,
+    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
@@ -748,12 +749,16 @@ pub enum ErrorKind {
 /// A failure with its reason and the context needed to act on it.
 ///
 /// [`Error::kind`] tells failures apart. The text and [`Error::diagnostic`] describe
-/// them for people. [`source`](std::error::Error::source) is always `None`, because
-/// the message already includes the text of an underlying error.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// them for people. If an I/O error caused the failure,
+/// [`source`](std::error::Error::source) returns it. The message already includes its
+/// text, so print only the message.
+///
+/// Two errors are equal if their kinds, I/O error kinds and diagnostics are.
+#[derive(Debug, Clone)]
 pub struct Error {
     kind: ErrorKind,
-    io_kind: Option<std::io::ErrorKind>,
+    /// Shared, because it cannot be cloned.
+    source: Option<Arc<io::Error>>,
     /// Boxed to keep results small.
     pub(crate) diagnostic: Box<Diagnostic>,
 }
@@ -767,7 +772,7 @@ impl Error {
     pub(crate) fn of(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
-            io_kind: None,
+            source: None,
             diagnostic: Box::new(Diagnostic {
                 severity: Severity::Error,
                 message: message.into(),
@@ -780,9 +785,9 @@ impl Error {
     }
 
     /// The message must include the text of the I/O error.
-    pub(crate) fn io(message: impl Into<String>, error: &std::io::Error) -> Self {
+    pub(crate) fn io(message: impl Into<String>, error: io::Error) -> Self {
         Self {
-            io_kind: Some(error.kind()),
+            source: Some(Arc::new(error)),
             ..Self::of(ErrorKind::Io, message)
         }
     }
@@ -804,7 +809,7 @@ impl Error {
     pub(crate) fn because_of(self, cause: &Self) -> Self {
         Self {
             kind: cause.kind,
-            io_kind: cause.io_kind,
+            source: cause.source.clone(),
             ..self
         }
     }
@@ -819,8 +824,8 @@ impl Error {
     /// It can be set for other kinds than [`ErrorKind::Io`]. For example, a source that
     /// was deleted after planning is [`ErrorKind::ChangedInput`] with
     /// [`NotFound`](std::io::ErrorKind::NotFound).
-    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
-        self.io_kind
+    pub fn io_kind(&self) -> Option<io::ErrorKind> {
+        self.source.as_ref().map(|error| error.kind())
     }
 
     /// The message and the files, target and dependency concerned.
@@ -840,7 +845,21 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_deref().map(|error| error as _)
+    }
+}
+
+impl PartialEq for Error {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.io_kind() == other.io_kind()
+            && self.diagnostic == other.diagnostic
+    }
+}
+
+impl Eq for Error {}
 
 /// Result with the library's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

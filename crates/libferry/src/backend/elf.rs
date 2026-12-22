@@ -27,7 +27,7 @@ pub(super) fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
     let metadata =
-        fs::metadata(path).map_err(|e| binary_io_error(path, target, "read binary: ", &e))?;
+        fs::metadata(path).map_err(|e| binary_io_error(path, target, "read binary: ", e))?;
     if !metadata.is_file() || metadata.len() < 64 {
         return Err(binary_error(path, target, "not a regular ELF binary"));
     }

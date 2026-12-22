@@ -146,7 +146,7 @@ fn walk(config: &Config, warnings: &mut Vec<Diagnostic>) -> Result<BTreeMap<Path
                 .parent()
                 .ok_or_else(|| Error::new("source has no parent"))?
                 .canonicalize()
-                .map_err(|e| Error::io(format!("resolve loader directory: {e}"), &e))?
+                .map_err(|e| Error::io(format!("resolve loader directory: {e}"), e))?
                 .join(
                     loaded
                         .file_name()

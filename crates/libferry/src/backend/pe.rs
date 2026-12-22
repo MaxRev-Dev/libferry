@@ -42,7 +42,7 @@ pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
         ));
     }
     let len = fs::metadata(path)
-        .map_err(|e| binary_io_error(path, target, "", &e))?
+        .map_err(|e| binary_io_error(path, target, "", e))?
         .len();
     if binary
         .sections()
@@ -282,7 +282,7 @@ pub(super) fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> 
     };
     let mut bytes = bin.write_to_bytes_with_config(config);
     crate::pe_edit::checksum(&mut bytes)?;
-    fs::write(path, bytes).map_err(|e| binary_io_error(path, target, "", &e))?;
+    fs::write(path, bytes).map_err(|e| binary_io_error(path, target, "", e))?;
     apply_name_edits(&mut expected, &long)?;
     verify_pe(path, target, &expected, &exports, &iat)?;
     Ok(())

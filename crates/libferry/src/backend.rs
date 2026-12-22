@@ -158,7 +158,7 @@ fn in_binary(path: &Path, target: Target, error: &Error) -> Error {
     binary_error(path, target, error.to_string()).because_of(error)
 }
 
-fn binary_io_error(path: &Path, target: Target, action: &str, error: &std::io::Error) -> Error {
+fn binary_io_error(path: &Path, target: Target, action: &str, error: std::io::Error) -> Error {
     in_binary(path, target, &Error::io(format!("{action}{error}"), error))
 }
 
@@ -166,7 +166,7 @@ fn binary_io_error(path: &Path, target: Target, action: &str, error: &std::io::E
 fn parse_error(path: &Path, target: Target, message: &str) -> Error {
     match fs::File::open(path) {
         Ok(_) => binary_error(path, target, message),
-        Err(cause) => binary_io_error(path, target, "read binary: ", &cause),
+        Err(cause) => binary_io_error(path, target, "read binary: ", cause),
     }
 }
 
@@ -180,7 +180,7 @@ fn write_lief_result(path: &Path, target: Target, bytes: Vec<u8>) -> Result<()> 
     };
     let error = |message: &str| binary_error(path, target, format!("write {format}: {message}"));
     let io_error =
-        |e: std::io::Error| binary_io_error(path, target, &format!("write {format}: "), &e);
+        |e: std::io::Error| binary_io_error(path, target, &format!("write {format}: "), e);
     if fs::metadata(path)
         .map_err(io_error)?
         .permissions()
