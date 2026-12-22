@@ -241,12 +241,19 @@ pub(crate) fn discover(
                 };
                 let name_key = if metadata.format == BinaryFormat::Pe { import.name.to_ascii_lowercase() } else { import.name.clone() };
                 for path in &paths {
-                    match fs::symlink_metadata(path) {
+                    let found = match fs::symlink_metadata(path) {
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                         Err(e) => return Err(io_error("inspect candidate", path, e)),
-                        Ok(_) => {}
-                    }
-                    let resolved = canonical_file(path)?;
+                        Ok(found) => found,
+                    };
+                    let resolved = canonical_file(path).map_err(|e| {
+                        if !found.is_symlink() || e.io_kind() != Some(std::io::ErrorKind::NotFound) {
+                            return e;
+                        }
+                        let mut err = Error::of(ErrorKind::MissingDependency, "dependency is a symbolic link to a missing file");
+                        err.diagnostic.attempted_paths = vec![path.clone()];
+                        err
+                    })?;
                     // The chosen target must be compatible; do not silently
                     // bypass a conflicting candidate to use a later root.
                     if let Some(previous) = names.get(&name_key)

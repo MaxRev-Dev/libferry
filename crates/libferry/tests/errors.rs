@@ -103,6 +103,25 @@ fn missing_dependency_names_the_library_and_the_paths() {
     assert_eq!(error.to_string(), diagnostic.to_string());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_missing_library_is_a_missing_dependency() {
+    for (rid, seed, library) in [
+        ("linux-x64", "liba.so", "libb.so.1"),
+        ("osx-x64", "liba.dylib", "libb.1.dylib"),
+    ] {
+        let ws = Workspace::new(rid);
+        let path = ws.input(library);
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink("missing", &path).unwrap();
+        let error = assert_kind(ws.plan(rid, seed, ""), ErrorKind::MissingDependency);
+        assert_eq!(error.diagnostic().attempted_paths, [path]);
+        let dependency = error.diagnostic().dependency.as_deref().unwrap();
+        assert!(dependency.ends_with(library), "{dependency}");
+        assert!(error.to_string().contains("symbolic link"), "{error}");
+    }
+}
+
 #[test]
 fn unusable_inputs() {
     let ws = Workspace::new("linux-x64");
