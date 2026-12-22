@@ -129,7 +129,7 @@ A preset decides where files go inside the bundle.
 - [Troubleshooting](docs/troubleshooting.md)
 - [Limits](docs/limits.md)
 - [System library policies](docs/policies.md)
-- [gdal.netcore mapping (draft)](docs/integrations/gdal-netcore.md)
+- [Example: gdal.netcore](docs/integrations/gdal-netcore.md)
 - [Roadmap](docs/roadmap.md), [changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md)
 
 ## Main limits
