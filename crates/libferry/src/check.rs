@@ -119,8 +119,8 @@ pub(crate) fn candidates(
 /// relocatable, system libraries in the bundle, glibc limits, and Mach-O files
 /// that are fat or lack a valid signature.
 ///
-/// Warnings do not fail the check. They include a missing weak dependency and a
-/// library left unrenamed beside its renamed copy.
+/// Warnings do not fail the check. They include a missing weak dependency, a
+/// library left unrenamed beside its renamed copy, and two versions of one library.
 /// Unrenamed copies are found only with the rename settings used for planning.
 ///
 /// # Errors
@@ -363,6 +363,11 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         }
     }
     findings.extend(names::unrenamed_copies(config, &members)?);
+    let libraries = members
+        .values()
+        .filter(|(_, _, metadata)| metadata.role == FileRole::Library)
+        .map(|(destination, path, _)| (destination.as_str(), path.as_path()));
+    findings.extend(names::repeated_versions(config, libraries));
     findings.sort();
     Ok(CheckReport::new(findings))
 }

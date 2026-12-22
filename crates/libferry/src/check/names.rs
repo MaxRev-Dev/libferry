@@ -3,7 +3,7 @@
 use crate::{
     Config,
     config::{ExtraKind, RenameMode},
-    model::{BinaryMetadata, Diagnostic, Error, Result, Severity},
+    model::{BinaryFormat, BinaryMetadata, Diagnostic, Error, Result, Severity, Target},
     plan::{in_dir, leaf, parent_dir, renameable, stem_len, suffixed_name},
     resolve::contextual,
 };
@@ -84,4 +84,61 @@ pub(super) fn unrenamed_copies(config: &Config, members: &Members) -> Result<Vec
             warning(config, path, message)
         })
         .collect())
+}
+
+/// Name without version, and version, as the target's naming rules place them.
+/// Windows has no such rule: `msvcp140_1.dll` and `msvcp140_2.dll` are different
+/// libraries.
+fn library_version(target: Target, name: &str) -> Option<(String, Vec<String>)> {
+    let (stem, rest) = name.split_at(stem_len(target.format(), name));
+    let version = match target.format() {
+        BinaryFormat::Elf => rest.strip_prefix(".so.")?,
+        BinaryFormat::MachO => rest.strip_suffix(".dylib")?.strip_prefix('.')?,
+        BinaryFormat::Pe => return None,
+    };
+    let version: Vec<_> = version.split('.').map(str::to_owned).collect();
+    version
+        .iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| (stem.to_owned(), version))
+}
+
+/// Libraries that are present in versions that differ. A shorter version, such
+/// as 1 beside 1.2, is an alias of the longer one. `libraries` holds destinations
+/// and the paths to report.
+pub(super) fn repeated_versions<'a>(
+    config: &Config,
+    libraries: impl Iterator<Item = (&'a str, &'a Path)>,
+) -> Vec<Diagnostic> {
+    let mut groups = BTreeMap::<String, BTreeMap<_, _>>::new();
+    for (destination, path) in libraries {
+        let key = config.target.destination_key(destination);
+        let name = original_name(config, leaf(&key)).unwrap_or_else(|| leaf(&key).to_owned());
+        if let Some((stem, version)) = library_version(config.target, &name) {
+            groups
+                .entry(stem)
+                .or_default()
+                .insert(key, (version, destination, path));
+        }
+    }
+    let mut warnings = Vec::new();
+    for files in groups.values() {
+        let differing: Vec<_> = files
+            .values()
+            .filter(|(a, _, _)| {
+                files
+                    .values()
+                    .any(|(b, _, _)| !a.starts_with(b) && !b.starts_with(a))
+            })
+            .collect();
+        if let Some((_, _, path)) = differing.first() {
+            let names: Vec<_> = differing.iter().map(|(_, name, _)| *name).collect();
+            let message = format!(
+                "more than one version of a library: {}; keep the one that is needed, or make sure that they can be loaded together",
+                names.join(", ")
+            );
+            warnings.push(warning(config, path, message));
+        }
+    }
+    warnings
 }

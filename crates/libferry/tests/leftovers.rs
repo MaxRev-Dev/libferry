@@ -1,4 +1,4 @@
-//! Warnings of `check` about unrenamed copies.
+//! Warnings of `check` about unrenamed copies and repeated library versions.
 
 use libferry::config::{ConfigPatch, Extra, ExtraKind, Preset, Rename, RenameMode, Seed};
 use libferry::model::{BinaryFormat, Diagnostic, Severity};
@@ -10,6 +10,7 @@ use std::{
 use tempfile::TempDir;
 
 const COPY: &str = "unrenamed copy left beside ";
+const VERSIONS: &str = "more than one version of a library: ";
 const HASH: &str = "0123456789abcdef";
 
 fn fixtures(target: Target) -> PathBuf {
@@ -112,6 +113,19 @@ fn copies(target: Target, names: &[&str], rename: &Rename) -> Vec<String> {
             file
         })
         .collect()
+}
+
+/// The versions listed in the only warning, if there is one.
+fn versions(target: Target, names: &[&str], rename: &Rename) -> Option<String> {
+    let (_temp, mut config) = bundle(target, names);
+    config.rename = rename.clone();
+    let mut found = warnings(&config);
+    assert!(found.len() < 2, "{found:?}");
+    let (file, message) = found.pop()?;
+    let list = message.strip_prefix(VERSIONS).expect(&message);
+    let list = list.split_once(';').unwrap().0;
+    assert_eq!(list.split(", ").next(), Some(&*file));
+    Some(list.into())
 }
 
 #[test]
@@ -338,5 +352,107 @@ fn source_library_left_in_a_planned_bundle_is_a_warning() {
             assert_eq!(found.len(), if renames { 2 } else { 0 }, "{found:?}");
             assert_eq!(found.iter().any(|(file, _)| file == old), renames);
         }
+    }
+}
+
+#[test]
+fn two_versions_of_one_library_are_a_warning() {
+    let none = Rename::default();
+    for (names, expected) in [
+        (
+            vec!["libfoo.so.2", "libfoo.so.1"],
+            "libfoo.so.1, libfoo.so.2",
+        ),
+        (
+            vec!["libfoo.so.3.0.0", "libfoo.so.3.2.0"],
+            "libfoo.so.3.0.0, libfoo.so.3.2.0",
+        ),
+        (
+            vec!["libfoo.so.1.2", "libfoo.so.2"],
+            "libfoo.so.1.2, libfoo.so.2",
+        ),
+        // Only the files that disagree are listed.
+        (
+            vec!["libfoo.so", "libfoo.so.1", "libfoo.so.1.1", "libfoo.so.1.2"],
+            "libfoo.so.1.1, libfoo.so.1.2",
+        ),
+        (
+            vec!["libfoo.so.1", "plugins/libfoo.so.2"],
+            "libfoo.so.1, plugins/libfoo.so.2",
+        ),
+    ] {
+        for target in [Target::LinuxX64, Target::LinuxArm64] {
+            assert_eq!(versions(target, &names, &none).as_deref(), Some(expected));
+        }
+    }
+    for (names, expected) in [
+        (
+            ["libfoo.1.dylib", "libfoo.2.dylib"],
+            "libfoo.1.dylib, libfoo.2.dylib",
+        ),
+        (
+            ["libfoo.1.2.dylib", "libFoo.1.3.dylib"],
+            "libfoo.1.2.dylib, libFoo.1.3.dylib",
+        ),
+    ] {
+        for target in [Target::OsxX64, Target::OsxArm64] {
+            assert_eq!(versions(target, &names, &none).as_deref(), Some(expected));
+        }
+    }
+}
+
+#[test]
+fn versions_are_compared_by_the_names_before_renaming() {
+    let hashed = [
+        format!("libfoo-{HASH}.so.1"),
+        "libfoo-fedcba9876543210.so.2".into(),
+    ];
+    let hashed = hashed.each_ref().map(String::as_str);
+    let vendor = ["libfoo-vendor.so.2", "libfoo.so.1"];
+    for (names, rename) in [(hashed, hash()), (vendor, suffix("-vendor"))] {
+        let expected = names.join(", ");
+        assert_eq!(versions(Target::LinuxX64, &names, &rename), Some(expected));
+        assert_eq!(versions(Target::LinuxX64, &names, &Rename::default()), None);
+    }
+    let both = ["libfoo-vendor.so.1", "libfoo-vendor.so.2"];
+    let expected = Some(both.join(", "));
+    assert_eq!(
+        versions(Target::LinuxX64, &both, &Rename::default()),
+        expected
+    );
+}
+
+#[test]
+fn aliases_and_other_libraries_are_not_two_versions() {
+    let linux: [&[&str]; 6] = [
+        &["libfoo.so", "libfoo.so.1", "libfoo.so.1.2.3"],
+        &["libfoo2.so.1", "libfoo3.so.2", "libfoo.so.3"],
+        &["libfoo-3.3.so", "libfoo-3.2.so"],
+        &["libhdf5.so.320", "libhdf5_hl.so.310", "libhdf.so.10"],
+        &["libFoo.so.1", "libfoo.so.2"],
+        &["libfoo.so.1", "libfoo.so.beta"],
+    ];
+    for names in linux {
+        let found = versions(Target::LinuxX64, names, &Rename::default());
+        assert_eq!(found, None, "{names:?}");
+    }
+    let macos: [&[&str]; 3] = [
+        &["libfoo.dylib", "libfoo.39.dylib", "libfoo.39.3.13.dylib"],
+        &["libfoo2.1.dylib", "libfoo3.2.dylib", "libfoo_hl.3.dylib"],
+        &["libfoo-3_4.33.dylib", "libbar-3_4.32.dylib"],
+    ];
+    for names in macos {
+        let found = versions(Target::OsxArm64, names, &Rename::default());
+        assert_eq!(found, None, "{names:?}");
+    }
+    // Windows names have no fixed place for a version.
+    let windows: [&[&str]; 3] = [
+        &["msvcp140_1.dll", "msvcp140_2.dll"],
+        &["foo-1.dll", "foo-2.dll"],
+        &["foo.1.dll", "foo.2.dll"],
+    ];
+    for names in windows {
+        let found = versions(Target::WinX64, names, &Rename::default());
+        assert_eq!(found, None, "{names:?}");
     }
 }
