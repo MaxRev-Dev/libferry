@@ -390,7 +390,7 @@ impl Policy {
                     {
                         let mut warning =
                             Error::new(format!("{requirement} exceeds {prefix} floor {floor}"))
-                                .diagnostic;
+                                .into_diagnostic();
                         warning.severity = crate::model::Severity::Warning;
                         warning.dependency = Some(import.name.clone());
                         warnings.push(warning);

@@ -754,7 +754,8 @@ pub enum ErrorKind {
 pub struct Error {
     kind: ErrorKind,
     io_kind: Option<std::io::ErrorKind>,
-    pub(crate) diagnostic: Diagnostic,
+    /// Boxed to keep results small.
+    pub(crate) diagnostic: Box<Diagnostic>,
 }
 
 impl Error {
@@ -767,14 +768,14 @@ impl Error {
         Self {
             kind,
             io_kind: None,
-            diagnostic: Diagnostic {
+            diagnostic: Box::new(Diagnostic {
                 severity: Severity::Error,
                 message: message.into(),
                 target: None,
                 binary: None,
                 dependency: None,
                 attempted_paths: Vec::new(),
-            },
+            }),
         }
     }
 
@@ -829,7 +830,7 @@ impl Error {
 
     /// Like [`Error::diagnostic`], for keeping or changing it.
     pub fn into_diagnostic(self) -> Diagnostic {
-        self.diagnostic
+        *self.diagnostic
     }
 }
 

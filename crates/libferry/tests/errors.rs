@@ -230,3 +230,9 @@ fn plans_that_do_not_hold_together() {
     assert_kind(apply(&layout), ErrorKind::VerificationFailed);
     assert!(!saved.output_root.exists());
 }
+
+#[test]
+fn an_error_stays_small_enough_to_return_by_value() {
+    // Clippy warns about error types from 128 bytes, also in code that wraps this one.
+    assert!(size_of::<Error>() <= 32, "{} bytes", size_of::<Error>());
+}

@@ -321,7 +321,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 Ok(())
             })();
             if let Err(error) = result {
-                findings.push(contextual(error, config, &path, None).diagnostic);
+                findings.push(contextual(error, config, &path, None).into_diagnostic());
             }
         }
     }
@@ -334,13 +334,14 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                     &directory.join(extra),
                     None,
                 )
-                .diagnostic,
+                .into_diagnostic(),
             );
         }
     }
     if members.is_empty() && findings.is_empty() {
         findings.push(
-            contextual(Error::new("empty native bundle"), config, directory, None).diagnostic,
+            contextual(Error::new("empty native bundle"), config, directory, None)
+                .into_diagnostic(),
         );
     }
     for (destination, path, metadata) in members.values() {
@@ -385,7 +386,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 Ok(())
             })();
             if let Err(error) = result {
-                findings.push(contextual(error, config, path, Some(name)).diagnostic);
+                findings.push(contextual(error, config, path, Some(name)).into_diagnostic());
             }
         }
     }

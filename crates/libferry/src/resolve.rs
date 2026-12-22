@@ -171,7 +171,7 @@ pub(crate) fn discover(
                     &source,
                     None,
                 )
-                .diagnostic;
+                .into_diagnostic();
                 warning.severity = Severity::Warning;
                 warnings.push(warning);
             }
@@ -224,7 +224,7 @@ pub(crate) fn discover(
                                 let mut warning = contextual(
                                     Error::new(format!("local copy {} excluded by soft system policy {rule}; add policy.include to override", local.display())),
                                     config, &source, Some(&import.name),
-                                ).diagnostic;
+                                ).into_diagnostic();
                                 warning.severity = Severity::Warning;
                                 if !warnings.contains(&warning) {
                                     warnings.push(warning);

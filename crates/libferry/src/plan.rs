@@ -817,7 +817,7 @@ fn warning(
     message: impl Into<String>,
 ) -> Diagnostic {
     let mut diagnostic =
-        resolve::contextual(Error::new(message), config, source, dependency).diagnostic;
+        resolve::contextual(Error::new(message), config, source, dependency).into_diagnostic();
     diagnostic.severity = Severity::Warning;
     diagnostic
 }

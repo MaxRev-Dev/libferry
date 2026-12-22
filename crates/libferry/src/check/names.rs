@@ -17,7 +17,7 @@ use std::{
 pub(super) type Members = BTreeMap<String, (String, PathBuf, BinaryMetadata)>;
 
 fn warning(config: &Config, path: &Path, message: String) -> Diagnostic {
-    let mut diagnostic = contextual(Error::new(message), config, path, None).diagnostic;
+    let mut diagnostic = contextual(Error::new(message), config, path, None).into_diagnostic();
     diagnostic.severity = Severity::Warning;
     diagnostic
 }

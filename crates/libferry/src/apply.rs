@@ -16,7 +16,7 @@ use crate::{
 use std::{fs, path::Path};
 
 fn output_relative(mut error: Error, staging: &Path) -> Error {
-    error.diagnostic = relative_diagnostic(error.diagnostic, staging);
+    *error.diagnostic = relative_diagnostic(*error.diagnostic, staging);
     error
 }
 
