@@ -38,9 +38,24 @@ process has already loaded.
 
 ## Install
 
-Nothing is published yet, so build from source. Install Rust with
-[rustup](https://rustup.rs/), then run this in a checkout. The Rust version
-pinned in `rust-toolchain.toml` is selected for you.
+Download the archive for your system from the
+[latest release](https://github.com/MaxRev-Dev/libferry/releases/latest) and
+unpack it. It holds one program, `libferry`, and the license files. The Linux
+builds need glibc 2.34 or later (Ubuntu 22.04, Debian 12).
+
+Each archive comes with a SHA-256 file. You can also confirm that it was built by
+this repository with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify libferry-linux-x64.tar.gz --repo MaxRev-Dev/libferry
+```
+
+The programs are not signed by a registered developer. If macOS blocks one that
+you downloaded with a browser, run `xattr -d com.apple.quarantine libferry`.
+
+To build from source instead, install Rust with [rustup](https://rustup.rs/) and
+run this in a checkout. The Rust version pinned in `rust-toolchain.toml` is
+selected for you.
 
 ```sh
 cargo install --locked --path crates/libferry-cli

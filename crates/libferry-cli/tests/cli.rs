@@ -439,3 +439,16 @@ fn stale_plan_apply_exits_one_without_output() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("stale source"));
     assert!(!output.exists());
 }
+
+#[test]
+fn version_names_the_program() {
+    let output = Command::new(env!("CARGO_BIN_EXE_libferry"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!("libferry ", env!("CARGO_PKG_VERSION"))
+    );
+}

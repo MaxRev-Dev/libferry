@@ -1,6 +1,6 @@
 # Rust library
 
-The crate is not published. Add it from a checkout as a path dependency:
+The crate is not on crates.io. Add it from a checkout as a path dependency:
 
 ```toml
 [dependencies]

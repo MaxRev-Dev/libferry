@@ -10,7 +10,11 @@ use libferry::model::{Diagnostic, Severity};
 use libferry::{Config, Error, Plan, Result, Target, apply, check, plan};
 
 #[derive(Parser)]
-#[command(version, about = "Plan, stage and verify native library bundles")]
+#[command(
+    name = "libferry",
+    version,
+    about = "Plan, stage and verify native library bundles"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
