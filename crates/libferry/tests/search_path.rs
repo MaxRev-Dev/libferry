@@ -35,6 +35,8 @@ enum Existing {
     Absent,
     Rpath,
     Runpath,
+    /// One RUNPATH with two folders, or two LC_RPATH commands.
+    Several,
 }
 
 struct Workspace {
@@ -153,6 +155,7 @@ impl Workspace {
 
 fn set_path(path: &Path, target: Target, existing: Existing) {
     const PATH: &str = "/build-only/lib";
+    const OTHER: &str = "/build-only/other";
     if target.format() == BinaryFormat::Elf {
         let mut binary = elf::Binary::parse(path).unwrap();
         binary.remove_dynamic_entries_by_tag(Tag::RPATH);
@@ -165,6 +168,9 @@ fn set_path(path: &Path, target: Target, existing: Existing) {
             Existing::Runpath => {
                 binary.add_dynamic_entry(&RunPath::new(PATH));
             }
+            Existing::Several => {
+                binary.add_dynamic_entry(&RunPath::new(&format!("{PATH}:{OTHER}")));
+            }
         }
         binary.write(path);
     } else {
@@ -173,6 +179,9 @@ fn set_path(path: &Path, target: Target, existing: Existing) {
         binary.remove_commands_by_type(LoadCommandTypes::Rpath);
         if existing != Existing::Absent {
             binary.add_command(RPath::new(PATH)).unwrap();
+        }
+        if existing == Existing::Several {
+            binary.add_command(RPath::new(OTHER)).unwrap();
         }
         binary.write(path);
     }
@@ -184,8 +193,13 @@ fn has_message(report: &CheckReport, text: &str) -> bool {
 
 fn existing_paths(target: Target) -> &'static [Existing] {
     match target.format() {
-        BinaryFormat::Elf => &[Existing::Absent, Existing::Rpath, Existing::Runpath],
-        _ => &[Existing::Absent, Existing::Rpath],
+        BinaryFormat::Elf => &[
+            Existing::Absent,
+            Existing::Rpath,
+            Existing::Runpath,
+            Existing::Several,
+        ],
+        _ => &[Existing::Absent, Existing::Rpath, Existing::Several],
     }
 }
 
@@ -255,6 +269,14 @@ fn the_plan_records_the_removal_and_leaves_programs_without_a_path_alone() {
         for &existing in existing_paths(target) {
             let ws = Workspace::for_target(target).omit();
             set_path(&ws.program(), target, existing);
+            let input = LiefBackend.inspect(&ws.program(), target).unwrap();
+            let count = input.rpath.len() + input.runpath.map_or(0, |paths| paths.len());
+            let expected = match existing {
+                Existing::Absent => 0,
+                Existing::Rpath | Existing::Runpath => 1,
+                Existing::Several => 2,
+            };
+            assert_eq!(count, expected, "{target} {existing:?}");
             let plan = plan(&ws.config).unwrap();
             let program = plan
                 .files
@@ -264,6 +286,28 @@ fn the_plan_records_the_removal_and_leaves_programs_without_a_path_alone() {
             let expected = (existing != Existing::Absent).then(Vec::new);
             assert_eq!(program.edits.lookup_paths, expected, "{target}");
         }
+    }
+}
+
+#[test]
+fn duplicate_elf_search_path_entries_are_refused_not_removed() {
+    for (tag, message) in [
+        (Tag::RUNPATH, "multiple ELF RUNPATH entries"),
+        (Tag::RPATH, "multiple ELF RPATH entries"),
+    ] {
+        let ws = Workspace::for_target(Target::LinuxX64).omit();
+        let mut binary = elf::Binary::parse(ws.program()).unwrap();
+        binary.remove_dynamic_entries_by_tag(Tag::RUNPATH);
+        for path in ["/build-only/lib", "/build-only/other"] {
+            if tag == Tag::RUNPATH {
+                binary.add_dynamic_entry(&RunPath::new(path));
+            } else {
+                binary.add_dynamic_entry(&Rpath::new(path));
+            }
+        }
+        binary.write(ws.program());
+        let error = plan(&ws.config).unwrap_err();
+        assert!(error.0.message.contains(message), "{error}");
     }
 }
 
@@ -323,6 +367,60 @@ fn check_still_requires_the_libraries_of_a_program_without_a_search_path() {
             &ws.check(true),
             "required dependency missing from bundle"
         ));
+    }
+}
+
+#[test]
+fn the_option_does_not_relax_the_check_of_libraries() {
+    for (target, direct, transitive, message) in [
+        (
+            Target::LinuxArm64,
+            "liba.so",
+            "libb.so.1",
+            "requires origin-relative RUNPATH",
+        ),
+        (
+            Target::OsxArm64,
+            "liba.dylib",
+            "libb.1.dylib",
+            "requires relative LC_RPATH",
+        ),
+    ] {
+        let ws = Workspace::for_target(target).omit();
+        ws.build();
+        let libraries = ws.config.output.join(&ws.config.layout.library_dir);
+        let finding = |file: &str, dependency: &str, message: &str| {
+            let report = ws.check(true);
+            assert!(!report.success());
+            assert!(
+                report.findings.iter().any(|f| {
+                    f.binary == Some(libraries.join(file))
+                        && f.message.contains(message)
+                        && f.dependency
+                            .as_deref()
+                            .is_some_and(|d| d.ends_with(dependency))
+                }),
+                "{target}: {report:?}"
+            );
+        };
+
+        // Only the program's caller supplies a folder. Libraries need their path.
+        let library = libraries.join(direct);
+        let original = fs::read(&library).unwrap();
+        set_path(&library, target, Existing::Absent);
+        if target.format() == BinaryFormat::MachO {
+            AppleSigner.sign_ad_hoc(&library).unwrap();
+        }
+        finding(direct, transitive, message);
+        fs::write(&library, original).unwrap();
+        assert!(ws.check(true).success());
+
+        fs::remove_file(libraries.join(transitive)).unwrap();
+        finding(
+            direct,
+            transitive,
+            "required dependency missing from bundle",
+        );
     }
 }
 
