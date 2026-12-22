@@ -172,12 +172,12 @@ fn configuration(
     )
 }
 
-fn finding(diagnostic: Diagnostic) {
+fn finding(diagnostic: &Diagnostic) {
     let label = match diagnostic.severity {
         Severity::Warning => "warning",
         Severity::Error => "error",
     };
-    eprintln!("{label}: {}", Error(diagnostic));
+    eprintln!("{label}: {diagnostic}");
 }
 
 fn read_plan(path: &Path) -> Result<Plan> {
@@ -223,7 +223,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 .map_err(|e| operation(Error::new(format!("current directory: {e}"))))?
                 .join(plan_file);
             plan.save(&path).map_err(operation)?;
-            for warning in plan.warnings {
+            for warning in &plan.warnings {
                 finding(warning);
             }
             println!(
@@ -269,7 +269,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
         Commands::Apply { plan_file } => {
             let plan = read_plan(&plan_file).map_err(operation)?;
             for warning in &plan.warnings {
-                finding(warning.clone());
+                finding(warning);
             }
             apply(&plan).map_err(operation)?;
             println!(
@@ -295,7 +295,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                     .filter(|f| f.severity == Severity::Error)
                     .count();
                 let warnings = report.findings.len() - errors;
-                for item in report.findings {
+                for item in &report.findings {
                     finding(item);
                 }
                 if success {

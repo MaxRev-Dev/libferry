@@ -224,7 +224,7 @@ fn programs_get_a_search_path_by_default_and_none_with_the_option() {
                 // path. See the Linux limits.
                 if target == Target::LinuxArm64 && existing == Existing::Absent && !omit {
                     let error = apply(&plan(&ws.config).unwrap()).unwrap_err();
-                    assert!(error.0.message.contains("invalid PT_LOAD layout"));
+                    assert!(error.diagnostic.message.contains("invalid PT_LOAD layout"));
                     assert!(!ws.config.output.exists());
                     continue;
                 }
@@ -307,7 +307,7 @@ fn duplicate_elf_search_path_entries_are_refused_not_removed() {
         }
         binary.write(ws.program());
         let error = plan(&ws.config).unwrap_err();
-        assert!(error.0.message.contains(message), "{error}");
+        assert!(error.diagnostic.message.contains(message), "{error}");
     }
 }
 
@@ -439,8 +439,8 @@ fn libraries_of_such_a_program_must_be_in_the_library_folder() {
         plan(&ws.config).unwrap();
         let ws = ws.omit();
         let error = plan(&ws.config).unwrap_err();
-        assert!(error.0.message.contains("library_dir"), "{error}");
-        assert_eq!(error.0.binary, Some(ws.program()));
+        assert!(error.diagnostic.message.contains("library_dir"), "{error}");
+        assert_eq!(error.diagnostic.binary, Some(ws.program()));
     }
 }
 
@@ -477,9 +477,12 @@ fn macho_programs_may_not_refer_to_libraries_through_a_parent_folder() {
     let mut ws = ws.omit();
     ws.config.output = ws.root.join("refused");
     let error = crate::plan(&ws.config).unwrap_err();
-    assert!(error.0.message.contains(PARENT_REFERENCE), "{error}");
-    assert_eq!(error.0.binary, Some(ws.program()));
-    assert_eq!(error.0.dependency.as_deref(), Some(fixed));
+    assert!(
+        error.diagnostic.message.contains(PARENT_REFERENCE),
+        "{error}"
+    );
+    assert_eq!(error.diagnostic.binary, Some(ws.program()));
+    assert_eq!(error.diagnostic.dependency.as_deref(), Some(fixed));
 }
 
 #[test]
@@ -517,7 +520,10 @@ fn plan_refuses_a_parent_folder_reference_to_an_excluded_library() {
     plan(&ws.config).unwrap();
     let ws = ws.omit();
     let error = plan(&ws.config).unwrap_err();
-    assert!(error.0.message.contains(PARENT_REFERENCE), "{error}");
+    assert!(
+        error.diagnostic.message.contains(PARENT_REFERENCE),
+        "{error}"
+    );
 }
 
 #[test]
@@ -571,7 +577,7 @@ fn apply_refuses_a_plan_that_keeps_a_search_path_against_the_option() {
         let error = apply(&plan).unwrap_err();
         assert!(
             error
-                .0
+                .diagnostic
                 .message
                 .contains("executable has a library search path"),
             "{error}"

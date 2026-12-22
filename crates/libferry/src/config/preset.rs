@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{Layout, PolicyPatch, RenamePatch};
-use crate::model::{Error, Result, SchemaVersion, Target};
+use crate::model::{Result, SchemaVersion, Target, invalid_config};
 
 /// Settings of a preset for one target.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -54,7 +54,7 @@ impl Preset {
     /// # Ok::<(), libferry::Error>(())
     /// ```
     pub fn from_toml(text: &str) -> Result<Self> {
-        toml::from_str(text).map_err(|e| Error::new(format!("parse preset: {e}")))
+        toml::from_str(text).map_err(|e| invalid_config(format!("parse preset: {e}")))
     }
 
     /// The shipped `flat` preset: every file in the output root, no renaming.

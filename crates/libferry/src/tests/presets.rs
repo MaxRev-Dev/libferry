@@ -430,7 +430,7 @@ fn appimage_overlay_and_override_apply_to_plan_and_check() {
     assert!(!check(&config).unwrap().success());
     config.output = root.join("with-inclusion");
     assert_eq!(
-        plan(&config).unwrap_err().0.dependency.as_deref(),
+        plan(&config).unwrap_err().diagnostic.dependency.as_deref(),
         Some("libGL.so.1")
     );
 }

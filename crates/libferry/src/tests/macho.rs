@@ -279,7 +279,7 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
         SignatureState::Invalid
     );
     use crate::sign::{AppleSigner, SigningBackend};
-    let reason = AppleSigner.verify(&source).unwrap_err().0.message;
+    let reason = AppleSigner.verify(&source).unwrap_err().diagnostic.message;
     let invalid_report = check(&config).unwrap();
     assert!(
         invalid_report

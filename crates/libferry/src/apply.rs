@@ -4,18 +4,27 @@ use crate::{
     Plan,
     backend::{EditingBackend, LiefBackend},
     check,
-    model::{DependencyResolution, Error, FileKind, FileRole, Result},
-    plan::{absent_path, in_dir, io_error, leaf, parent_dir, protect_sources, sha256},
+    model::{
+        DependencyResolution, Diagnostic, Error, ErrorKind, FileKind, FileRole, Result,
+        invalid_plan,
+    },
+    plan::{
+        absent_path, changed_source, in_dir, io_error, leaf, parent_dir, protect_sources, sha256,
+    },
     resolve,
 };
 use std::{fs, path::Path};
 
 fn output_relative(mut error: Error, staging: &Path) -> Error {
-    for path in error
-        .0
+    error.diagnostic = relative_diagnostic(error.diagnostic, staging);
+    error
+}
+
+fn relative_diagnostic(mut diagnostic: Diagnostic, staging: &Path) -> Diagnostic {
+    for path in diagnostic
         .binary
         .iter_mut()
-        .chain(&mut error.0.attempted_paths)
+        .chain(&mut diagnostic.attempted_paths)
     {
         if let Ok(relative) = path.strip_prefix(staging) {
             *path = if relative.as_os_str().is_empty() {
@@ -26,12 +35,11 @@ fn output_relative(mut error: Error, staging: &Path) -> Error {
         }
     }
     let prefix = format!("{}{}", staging.display(), std::path::MAIN_SEPARATOR);
-    error.0.message = error
-        .0
+    diagnostic.message = diagnostic
         .message
         .replace(&prefix, "")
         .replace(&staging.display().to_string(), ".");
-    error
+    diagnostic
 }
 
 /// Carries out a [`Plan`] and creates its output directory.
@@ -64,7 +72,7 @@ fn output_relative(mut error: Error, staging: &Path) -> Error {
 pub fn apply(plan: &Plan) -> Result<()> {
     plan.validate()?;
     if plan.files.is_empty() {
-        return Err(Error::new("cannot apply an empty plan"));
+        return Err(invalid_plan("cannot apply an empty plan"));
     }
     let output = absent_path(&plan.output_root)?;
     protect_sources(
@@ -72,10 +80,11 @@ pub fn apply(plan: &Plan) -> Result<()> {
         &output,
         plan.files.iter().map(|f| f.source.clone()),
         false,
-    )?;
+    )
+    .map_err(changed_source)?;
     let parent = output
         .parent()
-        .ok_or_else(|| Error::new("output has no parent"))?;
+        .ok_or_else(|| Error::of(ErrorKind::InvalidOutput, "output has no parent"))?;
     let staging = tempfile::Builder::new()
         .prefix(".libferry-")
         .tempdir_in(parent)
@@ -92,7 +101,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
             || (extra.is_some_and(|e| e.kind == crate::config::ExtraKind::Plugin)
                 && file.role != FileRole::Plugin)
         {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "planned file kind differs from configured extra {}",
                 file.destination
             )));
@@ -101,12 +110,15 @@ pub fn apply(plan: &Plan) -> Result<()> {
         let directory = staging.path().join(parent_dir(&file.destination));
         fs::create_dir_all(&directory)
             .map_err(|e| io_error("create staged directory", &directory, e))?;
-        let source = resolve::canonical_file(&file.source)?;
-        if source != file.source || sha256(&source)? != file.sha256 {
-            return Err(Error::new(format!(
-                "stale source (path or SHA-256 changed): {}",
-                file.source.display()
-            )));
+        let source = resolve::canonical_file(&file.source).map_err(changed_source)?;
+        if source != file.source || sha256(&source).map_err(changed_source)? != file.sha256 {
+            return Err(Error::of(
+                ErrorKind::ChangedInput,
+                format!(
+                    "stale source (path or SHA-256 changed): {}",
+                    file.source.display()
+                ),
+            ));
         }
         // Reserve the filename exclusively so a case-insensitive filesystem
         // cannot silently overwrite an earlier staged member.
@@ -117,10 +129,10 @@ pub fn apply(plan: &Plan) -> Result<()> {
             .map_err(|e| io_error("reserve staged destination", &staged, e))?;
         fs::copy(&source, &staged).map_err(|e| io_error("copy source", &source, e))?;
         if sha256(&staged)? != file.sha256 {
-            return Err(Error::new(format!(
-                "source changed during copy: {}",
-                source.display()
-            )));
+            return Err(Error::of(
+                ErrorKind::ChangedInput,
+                format!("source changed during copy: {}", source.display()),
+            ));
         }
         if file.kind == FileKind::Data {
             continue;
@@ -149,7 +161,7 @@ pub fn apply(plan: &Plan) -> Result<()> {
         if original.role != file.role
             && !(file.role == FileRole::Plugin && original.role == FileRole::Library)
         {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "planned role differs from source {}",
                 source.display()
             )));
@@ -159,14 +171,14 @@ pub fn apply(plan: &Plan) -> Result<()> {
         recorded.sort();
         actual.sort();
         if recorded != actual {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "planned dependency entries differ from source {}",
                 source.display()
             )));
         }
         let must_sign = original.requires_signing(&file.edits);
         if must_sign != file.sign {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "recorded Mach-O signing decision differs from required action: {}",
                 file.destination
             )));
@@ -216,13 +228,14 @@ pub fn apply(plan: &Plan) -> Result<()> {
                         &file.destination,
                         &metadata,
                         final_name,
-                    )?
+                    )
+                    .map_err(|e| e.or_kind(ErrorKind::InvalidPlan))?
                     .iter()
                     .find_map(|candidate| find_member(candidate));
                     if !selected.is_some_and(|member| {
                         member.kind == FileKind::Native && member.destination == *destination
                     }) {
-                        return Err(Error::new(format!(
+                        return Err(invalid_plan(format!(
                             "planned lookup does not resolve {final_name} to {destination}"
                         )));
                     }
@@ -250,17 +263,18 @@ pub fn apply(plan: &Plan) -> Result<()> {
                         &file.destination,
                         &metadata,
                         final_name,
-                    )?
+                    )
+                    .map_err(|e| e.or_kind(ErrorKind::InvalidPlan))?
                     .iter()
                     .any(|candidate| find_member(candidate).is_some())
                     {
-                        return Err(Error::new(format!(
+                        return Err(invalid_plan(format!(
                             "planned missing weak dependency {final_name} is present in the bundle"
                         )));
                     }
                 }
                 _ => {
-                    return Err(Error::new(format!(
+                    return Err(invalid_plan(format!(
                         "inconsistent planned resolution of {} for {}",
                         import.name, file.destination
                     )));
@@ -270,7 +284,9 @@ pub fn apply(plan: &Plan) -> Result<()> {
         if file.sign {
             use crate::sign::{AppleSigner, SigningBackend};
             let mut expected = metadata;
-            AppleSigner.sign_ad_hoc(&staged).map_err(staged_error)?;
+            AppleSigner
+                .sign_ad_hoc(&staged)
+                .map_err(|e| staged_error(e.or_kind(ErrorKind::UnsupportedEdit)))?;
             expected.signature = crate::backend::SignatureState::Valid;
             expected.signature_error = None;
             let actual = LiefBackend
@@ -278,22 +294,28 @@ pub fn apply(plan: &Plan) -> Result<()> {
                 .map_err(staged_error)?;
             if actual.signature != expected.signature {
                 return Err(output_relative(
-                    Error::new(format!(
-                        "Mach-O signature did not verify for {}: {}",
-                        file.destination,
-                        actual
-                            .signature_error
-                            .as_deref()
-                            .unwrap_or("invalid or absent signature")
-                    )),
+                    Error::of(
+                        ErrorKind::UnsupportedEdit,
+                        format!(
+                            "Mach-O signature did not verify for {}: {}",
+                            file.destination,
+                            actual
+                                .signature_error
+                                .as_deref()
+                                .unwrap_or("invalid or absent signature")
+                        ),
+                    ),
                     staging.path(),
                 ));
             }
             if actual != expected {
-                return Err(Error::new(format!(
-                    "Mach-O signing changed binary metadata: {}",
-                    file.destination
-                )));
+                return Err(Error::of(
+                    ErrorKind::UnsupportedEdit,
+                    format!(
+                        "Mach-O signing changed binary metadata: {}",
+                        file.destination
+                    ),
+                ));
             }
         }
     }
@@ -305,12 +327,12 @@ pub fn apply(plan: &Plan) -> Result<()> {
             .findings
             .into_iter()
             .filter(|f| f.severity == crate::model::Severity::Error)
-            .map(|f| output_relative(Error(f), staging.path()).to_string())
+            .map(|f| relative_diagnostic(f, staging.path()).to_string())
             .collect::<Vec<_>>();
-        return Err(Error::new(format!(
-            "staged bundle verification failed:\n{}",
-            errors.join("\n")
-        )));
+        return Err(Error::of(
+            ErrorKind::VerificationFailed,
+            format!("staged bundle verification failed:\n{}", errors.join("\n")),
+        ));
     }
     // Atomically fail rather than replace an empty output directory created
     // while staging on Linux/macOS. Other hosts use the best-effort check

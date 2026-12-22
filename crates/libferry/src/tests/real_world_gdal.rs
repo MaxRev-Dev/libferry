@@ -94,7 +94,7 @@ fn cached_gdal_closures_for_all_rids() {
                 let error = plan(&config).unwrap_err();
                 assert_eq!(
                     error
-                        .0
+                        .diagnostic
                         .dependency
                         .as_deref()
                         .map(str::to_ascii_lowercase)

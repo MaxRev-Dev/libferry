@@ -73,7 +73,7 @@ impl SigningBackend for AppleSigner {
             let mut error = crate::model::Error::new(format!(
                 "invalid or absent Mach-O signature: {problems:?}"
             ));
-            error.0.binary = Some(path.to_path_buf());
+            error.diagnostic.binary = Some(path.to_path_buf());
             return Err(error);
         }
         Ok(())

@@ -82,7 +82,7 @@ pub mod config;
 pub mod model;
 
 pub use config::Config;
-pub use model::{CheckReport, Error, Plan, Result, Target};
+pub use model::{CheckReport, Error, ErrorKind, Plan, Result, Target};
 
 pub use apply::apply;
 pub use check::check;

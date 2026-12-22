@@ -26,7 +26,7 @@ impl TryFrom<u32> for SchemaVersion {
         if version == SCHEMA_VERSION {
             Ok(Self)
         } else {
-            Err(Error::new(format!(
+            Err(invalid_config(format!(
                 "unsupported schema version {version}; expected {SCHEMA_VERSION}"
             )))
         }
@@ -149,7 +149,7 @@ impl FromStr for Target {
             "osx-arm64" => Ok(Self::OsxArm64),
             "win-x64" => Ok(Self::WinX64),
             "win-arm64" => Ok(Self::WinArm64),
-            _ => Err(Error::new(format!("unsupported target {rid:?}"))),
+            _ => Err(invalid_config(format!("unsupported target {rid:?}"))),
         }
     }
 }
@@ -421,7 +421,8 @@ impl Plan {
         self.validate()?;
         let mut plan = self.clone();
         plan.sort();
-        serde_json::to_string_pretty(&plan).map_err(|e| Error::new(format!("serialize plan: {e}")))
+        serde_json::to_string_pretty(&plan)
+            .map_err(|e| invalid_plan(format!("serialize plan: {e}")))
     }
 
     /// Parse strict schema v1 and reject malformed structural decisions.
@@ -434,7 +435,7 @@ impl Plan {
     /// plan that [`Plan::validate`] rejects.
     pub fn from_json(json: &str) -> Result<Self> {
         let mut plan: Self =
-            serde_json::from_str(json).map_err(|e| Error::new(format!("parse plan: {e}")))?;
+            serde_json::from_str(json).map_err(|e| invalid_plan(format!("parse plan: {e}")))?;
         plan.validate()?;
         plan.sort();
         Ok(plan)
@@ -448,51 +449,52 @@ impl Plan {
     /// destinations, malformed hashes, inconsistent entries, a bundled import with
     /// no provider, or a signature change without consent.
     pub fn validate(&self) -> Result<()> {
+        let in_plan = |error: Error| error.with_kind(ErrorKind::InvalidPlan);
         if self.policy_version != POLICY_DATA_VERSION {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "policy data changed (saved version {}, current version {}); re-run libferry plan",
                 self.policy_version, POLICY_DATA_VERSION
             )));
         }
-        self.config.validate()?;
+        self.config.validate().map_err(in_plan)?;
         if self.target != self.config.target || self.output_root != self.config.output {
-            return Err(Error::new(
+            return Err(invalid_plan(
                 "plan target/output disagree with effective configuration",
             ));
         }
         let mut destinations = BTreeSet::new();
         for file in &self.files {
-            require_absolute(&file.source, "planned source")?;
-            validate_relative_path(&file.destination, false)?;
+            require_absolute(&file.source, "planned source").map_err(in_plan)?;
+            validate_relative_path(&file.destination, false).map_err(in_plan)?;
             if file.sha256.len() != 64
                 || !file
                     .sha256
                     .bytes()
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid SHA-256 for {}",
                     file.source.display()
                 )));
             }
             let key = self.target.destination_key(&file.destination);
             if !destinations.insert(key) {
-                return Err(Error::new(format!(
-                    "conflicting destination {}",
-                    file.destination
-                )));
+                return Err(Error::of(
+                    ErrorKind::Conflict,
+                    format!("conflicting destination {}", file.destination),
+                ));
             }
             if (file.kind == FileKind::Data) != (file.role == FileRole::Data)
                 || (file.kind == FileKind::Data
                     && (!file.imports.is_empty() || file.edits != Edits::default() || file.sign))
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid data/native plan entry {}",
                     file.destination
                 )));
             }
             if file.sign && self.target.format() != BinaryFormat::MachO {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "signing only applies to Mach-O: {}",
                     file.destination
                 )));
@@ -501,7 +503,7 @@ impl Plan {
                 && (self.target.format() != BinaryFormat::MachO
                     || slice != self.target.architecture())
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid selected slice for {}",
                     file.destination
                 )));
@@ -509,20 +511,23 @@ impl Plan {
             if (file.edits.remove_pe_signature || file.edits.pe_backend.is_some())
                 && self.target.format() != BinaryFormat::Pe
             {
-                return Err(Error::new(format!("PE-only edit for {}", file.destination)));
+                return Err(invalid_plan(format!(
+                    "PE-only edit for {}",
+                    file.destination
+                )));
             }
             if file.replaces_macho_signature
                 && (!file.sign
                     || self.target.format() != BinaryFormat::MachO
                     || !self.config.allow_macho_signature_loss)
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "Mach-O signature replacement lacks consent: {}",
                     file.destination
                 )));
             }
             if file.edits.remove_pe_signature && !self.config.allow_pe_signature_loss {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "PE signature removal lacks consent: {}",
                     file.destination
                 )));
@@ -531,10 +536,13 @@ impl Plan {
         for destination in &destinations {
             for (index, _) in destination.match_indices('/') {
                 if destinations.contains(&destination[..index]) {
-                    return Err(Error::new(format!(
-                        "file/directory destination conflict: {} and {destination}",
-                        &destination[..index]
-                    )));
+                    return Err(Error::of(
+                        ErrorKind::Conflict,
+                        format!(
+                            "file/directory destination conflict: {} and {destination}",
+                            &destination[..index]
+                        ),
+                    ));
                 }
             }
         }
@@ -542,13 +550,13 @@ impl Plan {
             for import in &file.imports {
                 match &import.resolution {
                     DependencyResolution::Bundled { destination } => {
-                        validate_relative_path(destination, false)?;
+                        validate_relative_path(destination, false).map_err(in_plan)?;
                         if !self
                             .files
                             .iter()
                             .any(|f| f.destination == *destination && f.kind == FileKind::Native)
                         {
-                            return Err(Error::new(format!(
+                            return Err(invalid_plan(format!(
                                 "bundle dependency {destination} has no planned native file"
                             )));
                         }
@@ -557,7 +565,7 @@ impl Plan {
                         if self.target.format() != BinaryFormat::MachO
                             || import.kind != ImportKind::Weak =>
                     {
-                        return Err(Error::new(format!(
+                        return Err(invalid_plan(format!(
                             "required dependency {} cannot be missing",
                             import.name
                         )));
@@ -608,15 +616,35 @@ pub struct Diagnostic {
     pub attempted_paths: Vec<PathBuf>,
 }
 
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)?;
+        if let Some(target) = self.target {
+            write!(f, " (target: {target})")?;
+        }
+        if let Some(binary) = &self.binary {
+            write!(f, " (binary: {})", binary.display())?;
+        }
+        if let Some(dependency) = &self.dependency {
+            write!(f, " (dependency: {dependency})")?;
+        }
+        for path in &self.attempted_paths {
+            write!(f, " (tried: {})", path.display())?;
+        }
+        Ok(())
+    }
+}
+
 /// Result of [`check`](crate::check()). It serializes as `{ success, findings }`.
 ///
 /// ```
 /// use libferry::{CheckReport, Error, model::Severity};
 ///
-/// let mut warning = Error::new("optional library missing").0;
+/// let mut warning = Error::new("optional library missing").into_diagnostic();
 /// warning.severity = Severity::Warning;
 /// assert!(CheckReport::new(vec![warning]).success());
-/// assert!(!CheckReport::new(vec![Error::new("broken").0]).success());
+/// let error = Error::new("broken").into_diagnostic();
+/// assert!(!CheckReport::new(vec![error]).success());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
@@ -650,41 +678,143 @@ impl Serialize for CheckReport {
     }
 }
 
-/// Actionable structured failure; no backend-specific error types leak.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Error(pub Diagnostic);
+/// The reason for an [`Error`], for callers that handle failures differently.
+///
+/// ```
+/// use libferry::{ErrorKind, Target};
+///
+/// let error = "linux-musl-x64".parse::<Target>().unwrap_err();
+/// assert_eq!(error.kind(), ErrorKind::InvalidConfig);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The configuration, a preset or a target name is invalid, or the settings do
+    /// not fit the inputs.
+    InvalidConfig,
+    /// The plan cannot be read, contradicts itself or its sources, or was made with
+    /// other policy data. Plan again.
+    InvalidPlan,
+    /// The output or plan file already exists, overlaps the inputs or cannot be used.
+    InvalidOutput,
+    /// An input is damaged, does not match the target or uses a feature that is not
+    /// supported.
+    UnsupportedInput,
+    /// A required library was not found. See [`Diagnostic::dependency`] and
+    /// [`Diagnostic::attempted_paths`].
+    MissingDependency,
+    /// Two files compete for one library name or destination.
+    Conflict,
+    /// The system library policy forbids a file, or a binary needs a newer glibc than
+    /// the policy allows.
+    PolicyViolation,
+    /// An input changed or disappeared while planning, or since the plan was made.
+    ChangedInput,
+    /// A file cannot be changed or signed as needed, or the result did not pass its
+    /// verification.
+    UnsupportedEdit,
+    /// An edit would remove or replace a signature, and the configuration does not
+    /// allow it.
+    ConsentRequired,
+    /// The finished bundle did not pass its final check, so it was not published.
+    VerificationFailed,
+    /// Reading or writing a file failed. See [`Error::io_kind`].
+    Io,
+    /// Any other failure, such as an error made with [`Error::new`].
+    Other,
+}
+
+/// A failure with its reason and the context needed to act on it.
+///
+/// [`Error::kind`] tells failures apart. The text and [`Error::diagnostic`] describe
+/// them for people. [`source`](std::error::Error::source) is always `None`, because
+/// the message already includes the text of an underlying error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    kind: ErrorKind,
+    io_kind: Option<std::io::ErrorKind>,
+    pub(crate) diagnostic: Diagnostic,
+}
 
 impl Error {
-    /// Creates an error with only a message.
+    /// Creates an error of kind [`ErrorKind::Other`] with only a message.
     pub fn new(message: impl Into<String>) -> Self {
-        Self(Diagnostic {
-            severity: Severity::Error,
-            message: message.into(),
-            target: None,
-            binary: None,
-            dependency: None,
-            attempted_paths: Vec::new(),
-        })
+        Self::of(ErrorKind::Other, message)
+    }
+
+    pub(crate) fn of(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            io_kind: None,
+            diagnostic: Diagnostic {
+                severity: Severity::Error,
+                message: message.into(),
+                target: None,
+                binary: None,
+                dependency: None,
+                attempted_paths: Vec::new(),
+            },
+        }
+    }
+
+    /// The message must include the text of the I/O error.
+    pub(crate) fn io(message: impl Into<String>, error: &std::io::Error) -> Self {
+        Self {
+            io_kind: Some(error.kind()),
+            ..Self::of(ErrorKind::Io, message)
+        }
+    }
+
+    pub(crate) fn with_kind(self, kind: ErrorKind) -> Self {
+        Self { kind, ..self }
+    }
+
+    /// Sets the reason unless the place that found the problem already did.
+    pub(crate) fn or_kind(self, kind: ErrorKind) -> Self {
+        if self.kind == ErrorKind::Other {
+            self.with_kind(kind)
+        } else {
+            self
+        }
+    }
+
+    /// Takes the reason from an error whose text is part of this message.
+    pub(crate) fn because_of(self, cause: &Self) -> Self {
+        Self {
+            kind: cause.kind,
+            io_kind: cause.io_kind,
+            ..self
+        }
+    }
+
+    /// The reason for the failure.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// The kind of the I/O error behind the failure, if there was one.
+    ///
+    /// It can be set for other kinds than [`ErrorKind::Io`]. For example, a source that
+    /// was deleted after planning is [`ErrorKind::ChangedInput`] with
+    /// [`NotFound`](std::io::ErrorKind::NotFound).
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        self.io_kind
+    }
+
+    /// The message and the files, target and dependency concerned.
+    pub fn diagnostic(&self) -> &Diagnostic {
+        &self.diagnostic
+    }
+
+    /// Like [`Error::diagnostic`], for keeping or changing it.
+    pub fn into_diagnostic(self) -> Diagnostic {
+        self.diagnostic
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.message)?;
-        if let Some(target) = self.0.target {
-            write!(f, " (target: {target})")?;
-        }
-        if let Some(binary) = &self.0.binary {
-            write!(f, " (binary: {})", binary.display())?;
-        }
-        if let Some(dependency) = &self.0.dependency {
-            write!(f, " (dependency: {dependency})")?;
-        }
-        for path in &self.0.attempted_paths {
-            write!(f, " (tried: {})", path.display())?;
-        }
-        Ok(())
+        self.diagnostic.fmt(f)
     }
 }
 
@@ -693,9 +823,17 @@ impl std::error::Error for Error {}
 /// Result with the library's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub(crate) fn invalid_config(message: impl Into<String>) -> Error {
+    Error::of(ErrorKind::InvalidConfig, message)
+}
+
+pub(crate) fn invalid_plan(message: impl Into<String>) -> Error {
+    Error::of(ErrorKind::InvalidPlan, message)
+}
+
 pub(crate) fn require_absolute(path: &Path, description: &str) -> Result<()> {
     if !path.is_absolute() {
-        return Err(Error::new(format!(
+        return Err(invalid_config(format!(
             "{description} must be an absolute host path: {}",
             path.display()
         )));
@@ -726,7 +864,9 @@ pub fn validate_relative_path(path: &str, allow_root: bool) -> Result<()> {
         return Ok(());
     }
     if !path.split('/').all(safe_component) {
-        return Err(Error::new(format!("unsafe relative destination {path:?}")));
+        return Err(invalid_config(format!(
+            "unsafe relative destination {path:?}"
+        )));
     }
     Ok(())
 }

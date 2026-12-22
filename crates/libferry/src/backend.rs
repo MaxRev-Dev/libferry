@@ -5,7 +5,7 @@ mod macho;
 mod pe;
 
 use crate::model::{
-    Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target,
+    Abi, Architecture, BinaryFormat, Edits, Error, ErrorKind, FileRole, ImportKind, Result, Target,
 };
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -122,7 +122,10 @@ fn configure_lief_logging() {
 pub(crate) fn is_native_data(path: &Path) -> Result<bool> {
     configure_lief_logging();
     if path.to_str().is_none() {
-        return Err(Error::new("LIEF requires a UTF-8 data path"));
+        return Err(Error::of(
+            ErrorKind::UnsupportedInput,
+            "LIEF requires a UTF-8 data path",
+        ));
     }
     Ok(matches!(
         lief::Binary::parse(path),
@@ -132,19 +135,40 @@ pub(crate) fn is_native_data(path: &Path) -> Result<bool> {
 
 pub(crate) fn validate_data(path: &Path) -> Result<()> {
     if is_native_data(path)? {
-        return Err(Error::new(format!(
-            "native binary must be a seed or plugin, not a data extra: {}",
-            path.display()
-        )));
+        return Err(Error::of(
+            ErrorKind::InvalidConfig,
+            format!(
+                "native binary must be a seed or plugin, not a data extra: {}",
+                path.display()
+            ),
+        ));
     }
     Ok(())
 }
 
 fn binary_error(path: &Path, target: Target, message: impl Into<String>) -> Error {
     let mut error = Error::new(message);
-    error.0.binary = Some(path.to_path_buf());
-    error.0.target = Some(target);
+    error.diagnostic.binary = Some(path.to_path_buf());
+    error.diagnostic.target = Some(target);
     error
+}
+
+/// Names the file in an error from code that does not know it, keeping the reason.
+fn in_binary(path: &Path, target: Target, error: &Error) -> Error {
+    binary_error(path, target, error.to_string()).because_of(error)
+}
+
+fn binary_io_error(path: &Path, target: Target, action: &str, error: &std::io::Error) -> Error {
+    in_binary(path, target, &Error::io(format!("{action}{error}"), error))
+}
+
+/// LIEF does not say why it cannot parse a file. Find out if it can be read at all.
+fn parse_error(path: &Path, target: Target, message: &str) -> Error {
+    let error = binary_error(path, target, message);
+    match fs::File::open(path) {
+        Ok(_) => error,
+        Err(cause) => error.because_of(&Error::io("", &cause)),
+    }
 }
 
 // LIEF's file-writing APIs return no status. Build the bytes explicitly
@@ -156,8 +180,10 @@ fn write_lief_result(path: &Path, target: Target, bytes: Vec<u8>) -> Result<()> 
         BinaryFormat::Pe => "PE",
     };
     let error = |message: &str| binary_error(path, target, format!("write {format}: {message}"));
+    let io_error =
+        |e: std::io::Error| binary_io_error(path, target, &format!("write {format}: "), &e);
     if fs::metadata(path)
-        .map_err(|e| error(&e.to_string()))?
+        .map_err(io_error)?
         .permissions()
         .readonly()
     {
@@ -166,7 +192,7 @@ fn write_lief_result(path: &Path, target: Target, bytes: Vec<u8>) -> Result<()> 
     if bytes.is_empty() {
         return Err(error("LIEF returned no output bytes"));
     }
-    fs::write(path, bytes).map_err(|e| error(&e.to_string()))
+    fs::write(path, bytes).map_err(io_error)
 }
 
 fn validate_import_edits(metadata: &BinaryMetadata, edits: &Edits) -> Result<()> {
@@ -216,37 +242,40 @@ fn apply_name_edits(metadata: &mut BinaryMetadata, edits: &Edits) -> Result<()> 
 impl EditingBackend for LiefBackend {
     fn inspect(&self, path: &Path, target: Target) -> Result<BinaryMetadata> {
         match target.format() {
-            BinaryFormat::Elf => elf::inspect_binary(&elf::parse(path, target)?, path, target),
-            BinaryFormat::Pe => pe::inspect_pe(&parse_pe(path, target)?, path, target),
-            BinaryFormat::MachO => {
-                let (_owner, binary, fat) = macho::parse_macho(path, target)?;
-                macho::inspect_macho(&binary, fat, path, target)
+            BinaryFormat::Elf => elf::parse(path, target)
+                .and_then(|binary| elf::inspect_binary(&binary, path, target)),
+            BinaryFormat::Pe => {
+                parse_pe(path, target).and_then(|binary| pe::inspect_pe(&binary, path, target))
             }
+            BinaryFormat::MachO => macho::parse_macho(path, target)
+                .and_then(|(_owner, binary, fat)| macho::inspect_macho(&binary, fat, path, target)),
         }
+        .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))
     }
 
     fn check_capability(&self, path: &Path, target: Target, edits: &Edits) -> Result<()> {
-        if target.format() == BinaryFormat::Pe {
-            return crate::pe_edit::capability(path, &parse_pe(path, target)?, edits)
-                .map_err(|e| binary_error(path, target, e.to_string()));
+        match target.format() {
+            BinaryFormat::Pe => crate::pe_edit::capability(path, &parse_pe(path, target)?, edits),
+            BinaryFormat::MachO => {
+                macho::expected_macho(self.inspect(path, target)?, edits).map(|_| ())
+            }
+            BinaryFormat::Elf => {
+                elf::expected_metadata(self.inspect(path, target)?, edits).map(|_| ())
+            }
         }
-        if target.format() == BinaryFormat::MachO {
-            return macho::expected_macho(self.inspect(path, target)?, edits)
-                .map(|_| ())
-                .map_err(|e| binary_error(path, target, e.to_string()));
-        }
-        elf::expected_metadata(self.inspect(path, target)?, edits)
-            .map(|_| ())
-            .map_err(|e| binary_error(path, target, e.to_string()))
+        .map_err(|e| in_binary(path, target, &e.or_kind(ErrorKind::UnsupportedEdit)))
     }
 
     fn edit(&self, staged: &Path, target: Target, edits: &Edits) -> Result<()> {
         match target.format() {
             BinaryFormat::Elf => elf::edit_elf(staged, target, edits),
-            BinaryFormat::Pe => pe::edit_pe(staged, target, edits)
-                .map_err(|e| binary_error(staged, target, e.to_string())),
-            BinaryFormat::MachO => macho::edit_macho(staged, target, edits)
-                .map_err(|e| binary_error(staged, target, e.to_string())),
+            BinaryFormat::Pe => {
+                pe::edit_pe(staged, target, edits).map_err(|e| in_binary(staged, target, &e))
+            }
+            BinaryFormat::MachO => {
+                macho::edit_macho(staged, target, edits).map_err(|e| in_binary(staged, target, &e))
+            }
         }
+        .map_err(|e| e.or_kind(ErrorKind::UnsupportedEdit))
     }
 }

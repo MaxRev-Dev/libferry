@@ -989,7 +989,7 @@ fn arm64x_files_are_copied_unchanged_but_never_edited() {
         config.rename.keep = vec![keep.into()];
         let error = plan(&config).unwrap_err();
         assert!(error.to_string().contains("ARM64X"), "{error}");
-        assert_eq!(error.0.binary.as_deref(), Some(source.as_path()));
+        assert_eq!(error.diagnostic.binary.as_deref(), Some(source.as_path()));
         assert!(!config.output.exists());
     }
     config.rename.keep = vec!["b-*".into(), "c-*".into()];
@@ -1137,7 +1137,7 @@ fn files_with_an_unreadable_load_configuration_are_copied_but_not_edited() {
                 error.to_string().contains("load configuration"),
                 "{target}: {error}"
             );
-            assert_eq!(error.0.binary.as_deref(), Some(source.as_path()));
+            assert_eq!(error.diagnostic.binary.as_deref(), Some(source.as_path()));
         }
     }
 }
@@ -1194,7 +1194,7 @@ fn redistributable_runtimes_come_from_the_redist_roots_unrenamed() {
         config.rename.mode = RenameMode::Suffix;
         config.rename.suffix = Some("-test".into());
         let error = plan(&config).unwrap_err();
-        assert_eq!(error.0.dependency.as_deref(), Some(name));
+        assert_eq!(error.diagnostic.dependency.as_deref(), Some(name));
         // The redist root wins over a copy next to the importer.
         let redist = root.join("redist");
         fs::create_dir(&redist).unwrap();

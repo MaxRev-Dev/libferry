@@ -5,9 +5,9 @@ use crate::{
     backend::{BinaryMetadata, EditingBackend, LiefBackend, SignatureState},
     config::{ExtraKind, MachoIdentityStyle, RenameMode, Seed},
     model::{
-        BinaryFormat, DependencyResolution, Diagnostic, Edits, Error, FileKind, FileRole,
-        ImportRename, PlannedFile, ResolvedImport, Result, Severity, VersionDependencyChange,
-        validate_relative_path,
+        BinaryFormat, DependencyResolution, Diagnostic, Edits, Error, ErrorKind, FileKind,
+        FileRole, ImportRename, PlannedFile, ResolvedImport, Result, Severity,
+        VersionDependencyChange, invalid_config, validate_relative_path,
     },
     resolve::{self, Edge, Node},
 };
@@ -20,20 +20,28 @@ use std::{
 };
 
 pub(crate) fn io_error(action: &str, path: &Path, error: std::io::Error) -> Error {
-    Error::new(format!("{action} {}: {error}", path.display()))
+    Error::io(format!("{action} {}: {error}", path.display()), &error)
 }
 
 pub(crate) fn basename(path: &Path) -> Result<String> {
     path.file_name()
         .and_then(|s| s.to_str())
         .map(str::to_owned)
-        .ok_or_else(|| Error::new(format!("invalid UTF-8 filename: {}", path.display())))
+        .ok_or_else(|| {
+            Error::of(
+                ErrorKind::UnsupportedInput,
+                format!("invalid UTF-8 filename: {}", path.display()),
+            )
+        })
 }
 
 pub(crate) fn flat_name(name: &str) -> Result<()> {
-    validate_relative_path(name, false)?;
+    validate_relative_path(name, false).map_err(|e| e.with_kind(ErrorKind::UnsupportedInput))?;
     if name.contains('/') {
-        return Err(Error::new(format!("not a flat filename: {name:?}")));
+        return Err(Error::of(
+            ErrorKind::UnsupportedInput,
+            format!("not a flat filename: {name:?}"),
+        ));
     }
     Ok(())
 }
@@ -178,18 +186,30 @@ pub(crate) fn sha256(path: &Path) -> Result<String> {
 pub(crate) fn absent_path(path: &Path) -> Result<PathBuf> {
     let parent = path
         .parent()
-        .ok_or_else(|| Error::new("path has no parent"))?;
+        .ok_or_else(|| Error::of(ErrorKind::InvalidOutput, "path has no parent"))?;
     let parent = parent
         .canonicalize()
         .map_err(|e| io_error("resolve parent directory", parent, e))?;
     let path = parent.join(basename(path)?);
     match fs::symlink_metadata(&path) {
-        Ok(_) => Err(Error::new(format!(
-            "output already exists: {}",
-            path.display()
-        ))),
+        Ok(_) => Err(Error::of(
+            ErrorKind::InvalidOutput,
+            format!("output already exists: {}", path.display()),
+        )),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
         Err(e) => Err(io_error("inspect output", &path, e)),
+    }
+}
+
+/// For a source that was inspected before: if it is missing or no longer a file, it
+/// has changed since.
+pub(crate) fn changed_source(error: Error) -> Error {
+    if error.io_kind() == Some(std::io::ErrorKind::NotFound)
+        || error.kind() == ErrorKind::UnsupportedInput
+    {
+        error.with_kind(ErrorKind::ChangedInput)
+    } else {
+        error
     }
 }
 
@@ -215,16 +235,16 @@ pub(crate) fn protect_sources(
             Err(e) => return Err(io_error("resolve input root", root, e)),
         };
         if require_roots && !root.is_dir() {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "input root is not a directory: {}",
                 root.display()
             )));
         }
         if overlaps(output, &root) {
-            return Err(Error::new(format!(
-                "output overlaps input root {}",
-                root.display()
-            )));
+            return Err(Error::of(
+                ErrorKind::InvalidOutput,
+                format!("output overlaps input root {}", root.display()),
+            ));
         }
     }
     for source in sources {
@@ -232,10 +252,10 @@ pub(crate) fn protect_sources(
         if let Some(parent) = source.parent()
             && overlaps(parent, output)
         {
-            return Err(Error::new(format!(
-                "output overlaps source directory {}",
-                parent.display()
-            )));
+            return Err(Error::of(
+                ErrorKind::InvalidOutput,
+                format!("output overlaps source directory {}", parent.display()),
+            ));
         }
     }
     Ok(())
@@ -285,7 +305,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             .iter()
             .any(|extra| extra.kind == ExtraKind::Plugin)
     {
-        return Err(Error::new("at least one seed is required"));
+        return Err(invalid_config("at least one seed is required"));
     }
     let mut config = config.clone();
     config.extras = crate::config::expand_extras(&config.extras)?;
@@ -302,19 +322,17 @@ pub fn plan(config: &Config) -> Result<Plan> {
         true,
     )?;
     let mut warnings = Vec::new();
-    let nodes = resolve::discover(&config, &mut warnings)?;
+    let nodes = resolve::discover(&config, &mut warnings)
+        .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))?;
     protect_sources(&config, &config.output, nodes.keys().cloned(), true)?;
     let public = public_destinations(&config, &nodes)?;
     let placements = assign_destinations(&config, &nodes, &public)?;
     let mut files = Vec::new();
     for (source, node) in &nodes {
-        files.push(plan_native(
-            &config,
-            source,
-            node,
-            &placements,
-            &mut warnings,
-        )?);
+        files.push(
+            plan_native(&config, source, node, &placements, &mut warnings)
+                .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))?,
+        );
     }
     check_omitted_search_paths(&config, &files)?;
     let native = files
@@ -355,7 +373,7 @@ fn public_destinations(
         if role != metadata.role
             && !(role == FileRole::Plugin && metadata.role == FileRole::Library)
         {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "seed role does not match native binary {}",
                 seed.path.display()
             )));
@@ -368,7 +386,7 @@ fn public_destinations(
         if let Some(previous) = public.insert(source, (destination.clone(), role))
             && previous != (destination.clone(), role)
         {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "conflicting public seed destinations: {} and {destination}",
                 previous.0
             )));
@@ -381,9 +399,10 @@ fn public_destinations(
 fn stageable_name(config: &Config, name: &str) -> Result<()> {
     flat_name(name)?;
     if let Some(rule) = config.policy.excluded(config.target, name)? {
-        return Err(Error::new(format!(
-            "cannot stage system-library destination {name} ({rule})"
-        )));
+        return Err(Error::of(
+            ErrorKind::PolicyViolation,
+            format!("cannot stage system-library destination {name} ({rule})"),
+        ));
     }
     Ok(())
 }
@@ -431,7 +450,7 @@ fn assign_destinations(
         if config.target.format() == BinaryFormat::Pe
             && parent_dir(&destination) != config.layout.library_dir
         {
-            return Err(Error::new(
+            return Err(invalid_config(
                 "PE native destinations must share one flat loading directory",
             ));
         }
@@ -545,7 +564,7 @@ fn lookup_path_edit(
 /// copied, just as a search path would. Absolute paths do not move with the program.
 pub(crate) fn refuse_parent_reference(reference: &str) -> Result<()> {
     if !reference.starts_with('/') && reference.split('/').any(|part| part == "..") {
-        return Err(Error::new(
+        return Err(invalid_config(
             "program refers to a library through a parent folder, which omit_executable_search_path does not allow; set macho_identity_style = \"rpath\"",
         ));
     }
@@ -566,7 +585,7 @@ fn check_omitted_search_paths(config: &Config, files: &[PlannedFile]) -> Result<
                     let result = if !reference.starts_with("@loader_path/")
                         && parent_dir(destination) != config.layout.library_dir
                     {
-                        Err(Error::new(format!(
+                        Err(invalid_config(format!(
                             "omit_executable_search_path requires the libraries of a program in library_dir ({}), not {destination}",
                             config.layout.library_dir
                         )))
@@ -615,7 +634,8 @@ fn plan_imports(
                         == config.target.destination_key(name)
                 }) {
                     return Err(resolve::contextual(
-                        Error::new(
+                        Error::of(
+                            ErrorKind::Conflict,
                             "unresolved weak dependency would collide with a bundled filename",
                         ),
                         config,
@@ -693,7 +713,10 @@ fn check_edits(
     if *edits != Edits::default() && metadata.signature == SignatureState::Present {
         if !config.allow_pe_signature_loss {
             return Err(resolve::contextual(
-                Error::new("PE signature-loss consent required for edit"),
+                Error::of(
+                    ErrorKind::ConsentRequired,
+                    "PE signature-loss consent required for edit",
+                ),
                 config,
                 source,
                 None,
@@ -706,7 +729,9 @@ fn check_edits(
         &crate::backend::parse_pe(source, config.target)?,
         edits,
     )
-    .map_err(|e| resolve::contextual(e, config, source, None))?;
+    .map_err(|e| {
+        resolve::contextual(e.or_kind(ErrorKind::UnsupportedEdit), config, source, None)
+    })?;
     Ok(())
 }
 
@@ -723,7 +748,10 @@ fn plan_signing(
     if replaces_macho_signature {
         if !config.allow_macho_signature_loss {
             return Err(resolve::contextual(
-                Error::new("Mach-O signature-loss consent required for edit"),
+                Error::of(
+                    ErrorKind::ConsentRequired,
+                    "Mach-O signature-loss consent required for edit",
+                ),
                 config,
                 source,
                 None,
@@ -759,7 +787,8 @@ fn warning(
     dependency: Option<&str>,
     message: impl Into<String>,
 ) -> Diagnostic {
-    let mut diagnostic = resolve::contextual(Error::new(message), config, source, dependency).0;
+    let mut diagnostic =
+        resolve::contextual(Error::new(message), config, source, dependency).diagnostic;
     diagnostic.severity = Severity::Warning;
     diagnostic
 }
@@ -799,14 +828,18 @@ impl Plan {
         let json = self.to_json()?;
         let path = absent_path(path)?;
         if overlaps(&path, &self.output_root) {
-            return Err(Error::new("plan file must be outside the output directory"));
+            return Err(Error::of(
+                ErrorKind::InvalidOutput,
+                "plan file must be outside the output directory",
+            ));
         }
         protect_sources(
             &self.config,
             &path,
             self.files.iter().map(|f| f.source.clone()),
             false,
-        )?;
+        )
+        .map_err(changed_source)?;
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)

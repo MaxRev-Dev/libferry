@@ -7,7 +7,8 @@ mod pe;
 use crate::{
     Config,
     backend::{BinaryMetadata, EditingBackend, Import, LiefBackend},
-    model::{BinaryFormat, Diagnostic, Error, FileRole, ImportKind, Result, Severity},
+    model::{BinaryFormat, Diagnostic, Error, ErrorKind, FileRole, ImportKind, Result, Severity},
+    plan::io_error,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -42,10 +43,10 @@ pub(crate) fn contextual(
     path: &Path,
     dependency: Option<&str>,
 ) -> Error {
-    error.0.target = Some(config.target);
-    error.0.binary = Some(path.to_path_buf());
+    error.diagnostic.target = Some(config.target);
+    error.diagnostic.binary = Some(path.to_path_buf());
     if let Some(dependency) = dependency {
-        error.0.dependency = Some(dependency.to_owned());
+        error.diagnostic.dependency = Some(dependency.to_owned());
     }
     error
 }
@@ -53,12 +54,12 @@ pub(crate) fn contextual(
 pub(crate) fn canonical_file(path: &Path) -> Result<PathBuf> {
     let source = path
         .canonicalize()
-        .map_err(|e| Error::new(format!("resolve {}: {e}", path.display())))?;
+        .map_err(|e| io_error("resolve", path, e))?;
     if !source.is_file() {
-        return Err(Error::new(format!(
-            "not a regular source file: {}",
-            path.display()
-        )));
+        return Err(Error::of(
+            ErrorKind::UnsupportedInput,
+            format!("not a regular source file: {}", path.display()),
+        ));
     }
     Ok(source)
 }
@@ -73,19 +74,22 @@ pub(crate) fn inspect(
         .policy
         .check_versions(&metadata)
         .map_err(|e| contextual(e, config, source, None))?;
-    warnings.extend(
-        version_warnings
-            .into_iter()
-            .map(|warning| contextual(Error(warning), config, source, None).0),
-    );
+    warnings.extend(version_warnings.into_iter().map(|mut warning| {
+        warning.target = Some(config.target);
+        warning.binary = Some(source.to_path_buf());
+        warning
+    }));
     let basename = source
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| Error::new("non-UTF-8 source name"))?;
+        .ok_or_else(|| Error::of(ErrorKind::UnsupportedInput, "non-UTF-8 source name"))?;
     for name in std::iter::once(basename).chain(metadata.self_identity.as_deref()) {
         if let Some(rule) = config.policy.excluded(config.target, name)? {
             return Err(contextual(
-                Error::new(format!("system library must not be bundled ({rule})")),
+                Error::of(
+                    ErrorKind::PolicyViolation,
+                    format!("system library must not be bundled ({rule})"),
+                ),
                 config,
                 source,
                 Some(name),
@@ -135,7 +139,7 @@ pub(crate) fn discover(
                 .parent()
                 .ok_or_else(|| Error::new("source has no parent"))?
                 .canonicalize()
-                .map_err(|e| Error::new(format!("resolve loader directory: {e}")))?
+                .map_err(|e| Error::io(format!("resolve loader directory: {e}"), &e))?
                 .join(
                     loaded
                         .file_name()
@@ -167,7 +171,7 @@ pub(crate) fn discover(
                     &source,
                     None,
                 )
-                .0;
+                .diagnostic;
                 warning.severity = Severity::Warning;
                 warnings.push(warning);
             }
@@ -220,7 +224,7 @@ pub(crate) fn discover(
                                 let mut warning = contextual(
                                     Error::new(format!("local copy {} excluded by soft system policy {rule}; add policy.include to override", local.display())),
                                     config, &source, Some(&import.name),
-                                ).0;
+                                ).diagnostic;
                                 warning.severity = Severity::Warning;
                                 if !warnings.contains(&warning) {
                                     warnings.push(warning);
@@ -239,7 +243,7 @@ pub(crate) fn discover(
                 for path in &paths {
                     match fs::symlink_metadata(path) {
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                        Err(e) => return Err(Error::new(format!("inspect candidate {}: {e}", path.display()))),
+                        Err(e) => return Err(io_error("inspect candidate", path, e)),
                         Ok(_) => {}
                     }
                     let resolved = canonical_file(path)?;
@@ -248,7 +252,7 @@ pub(crate) fn discover(
                     if let Some(previous) = names.get(&name_key)
                         && previous != &resolved
                     {
-                        return Err(Error::new(format!("conflicting resolutions of {}: {} and {}", import.name, previous.display(), resolved.display())));
+                        return Err(Error::of(ErrorKind::Conflict, format!("conflicting resolutions of {}: {} and {}", import.name, previous.display(), resolved.display())));
                     }
                     names.insert(name_key.clone(), resolved.clone());
                     queue.push_back((path.clone(), child_rpath.clone(), executable.clone()));
@@ -257,8 +261,8 @@ pub(crate) fn discover(
                 if import.kind == ImportKind::Weak {
                     return Ok(Edge::MissingWeak("optional weak Mach-O dependency not found".into()));
                 }
-                let mut err = Error::new("required dependency not found; provide an explicit target search root or mapping");
-                err.0.attempted_paths = paths;
+                let mut err = Error::of(ErrorKind::MissingDependency, "required dependency not found; provide an explicit target search root or mapping");
+                err.diagnostic.attempted_paths = paths;
                 Err(err)
             })().map_err(|e| contextual(e, config, &source, Some(&import.name)))?;
             edges.push((import.clone(), result));
@@ -266,7 +270,10 @@ pub(crate) fn discover(
         if let Some(previous) = nodes.get(&source) {
             if previous.edges != edges {
                 return Err(contextual(
-                    Error::new("conflicting dependency resolution across loader contexts"),
+                    Error::of(
+                        ErrorKind::Conflict,
+                        "conflicting dependency resolution across loader contexts",
+                    ),
                     config,
                     &source,
                     None,

@@ -178,8 +178,13 @@ fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
         // Nothing is searched, not even the current directory.
         let roots = std::mem::take(&mut ws.config.search_roots);
         let error = plan(&ws.config).unwrap_err();
-        assert!(error.0.message.contains("required dependency not found"));
-        assert!(error.0.attempted_paths.is_empty());
+        assert!(
+            error
+                .diagnostic
+                .message
+                .contains("required dependency not found")
+        );
+        assert!(error.diagnostic.attempted_paths.is_empty());
         ws.config.search_roots = roots;
 
         let p = plan(&ws.config).unwrap();
@@ -326,7 +331,10 @@ fn rejects_target_floor_missing_and_conflicting_sources() {
     ws.config.seeds.pop();
     fs::remove_file(ws.input("libc-fixture.so.1")).unwrap();
     let error = plan(&ws.config).unwrap_err();
-    assert_eq!(error.0.dependency.as_deref(), Some("libc-fixture.so.1"));
+    assert_eq!(
+        error.diagnostic.dependency.as_deref(),
+        Some("libc-fixture.so.1")
+    );
 }
 
 #[test]
@@ -809,7 +817,7 @@ fn origin_follows_symlinked_executables_but_not_libraries() {
         // library from the path it was opened by.
         ws.config.seeds[0].path = link.join("liba.so");
         let error = plan(&ws.config).unwrap_err();
-        assert_eq!(error.0.attempted_paths, [link.join("libb.so.1")]);
+        assert_eq!(error.diagnostic.attempted_paths, [link.join("libb.so.1")]);
         ws.config.seeds[0].path = link.join("fixture");
         assert_eq!(plan(&ws.config).unwrap().files.len(), 4);
     }

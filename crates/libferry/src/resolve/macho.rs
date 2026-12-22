@@ -4,7 +4,7 @@ use super::push_unique;
 use crate::{
     Config,
     backend::BinaryMetadata,
-    model::{Error, Result},
+    model::{Error, ErrorKind, Result},
 };
 use std::path::{Path, PathBuf};
 
@@ -81,7 +81,8 @@ pub(super) fn candidates(
     rpaths: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
     if let Some(tail) = name.strip_prefix("@rpath/") {
-        crate::model::validate_relative_path(tail, false)?;
+        crate::model::validate_relative_path(tail, false)
+            .map_err(|e| e.with_kind(ErrorKind::UnsupportedInput))?;
         let mut paths = rpaths.to_vec();
         for root in &config.search_roots {
             push_unique(&mut paths, root.clone());

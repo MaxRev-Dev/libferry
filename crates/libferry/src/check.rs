@@ -7,8 +7,8 @@ use crate::{
     backend::{BinaryMetadata, SignatureState},
     config::ExtraKind,
     model::{
-        BinaryFormat, Diagnostic, Error, FileRole, ImportKind, Result, Severity, safe_component,
-        validate_relative_path,
+        BinaryFormat, Diagnostic, Error, ErrorKind, FileRole, ImportKind, Result, Severity,
+        safe_component, validate_relative_path,
     },
     plan::{basename, flat_name, in_dir, io_error, parent_dir, refuse_parent_reference},
     resolve::{contextual, inspect},
@@ -158,7 +158,10 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         .file_type()
         .is_dir()
     {
-        return Err(Error::new("bundle root must be a real directory"));
+        return Err(Error::of(
+            ErrorKind::InvalidOutput,
+            "bundle root must be a real directory",
+        ));
     }
     let mut findings: Vec<Diagnostic> = Vec::new();
     let mut members = names::Members::new();
@@ -318,7 +321,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 Ok(())
             })();
             if let Err(error) = result {
-                findings.push(contextual(error, config, &path, None).0);
+                findings.push(contextual(error, config, &path, None).diagnostic);
             }
         }
     }
@@ -331,12 +334,14 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                     &directory.join(extra),
                     None,
                 )
-                .0,
+                .diagnostic,
             );
         }
     }
     if members.is_empty() && findings.is_empty() {
-        findings.push(contextual(Error::new("empty native bundle"), config, directory, None).0);
+        findings.push(
+            contextual(Error::new("empty native bundle"), config, directory, None).diagnostic,
+        );
     }
     for (destination, path, metadata) in members.values() {
         for dependency in &metadata.imports {
@@ -366,13 +371,13 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 }
                 if first.is_none() {
                     let mut error = Error::new("required dependency missing from bundle");
-                    error.0.attempted_paths = candidates
+                    error.diagnostic.attempted_paths = candidates
                         .iter()
                         .map(|c| directory.join(c))
                         .collect::<Vec<PathBuf>>();
                     if dependency.kind == ImportKind::Weak {
-                        error.0.severity = Severity::Warning;
-                        error.0.message =
+                        error.diagnostic.severity = Severity::Warning;
+                        error.diagnostic.message =
                             "optional weak Mach-O dependency missing from bundle".into();
                     }
                     return Err(error);
@@ -380,7 +385,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                 Ok(())
             })();
             if let Err(error) = result {
-                findings.push(contextual(error, config, path, Some(name)).0);
+                findings.push(contextual(error, config, path, Some(name)).diagnostic);
             }
         }
     }

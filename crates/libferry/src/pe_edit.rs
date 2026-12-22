@@ -1,7 +1,7 @@
 //! PE name-only editor: fit in place, then append a section, then use raw padding.
 
 use crate::{
-    model::{Edits, Error, ImportKind, PeEditBackend, Result},
+    model::{Edits, Error, ErrorKind, ImportKind, PeEditBackend, Result},
     plan::io_error,
 };
 use lief::pe::{self, data_directory::Type};
@@ -687,7 +687,7 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
     }
     let mut seen = std::collections::BTreeSet::new();
     for e in &edits.imports {
-        crate::plan::flat_name(&e.new_name)?;
+        crate::plan::flat_name(&e.new_name).map_err(|e| e.with_kind(ErrorKind::UnsupportedEdit))?;
         if !e.new_name.is_ascii()
             || !seen.insert((&e.old_name, e.kind))
             || !match e.kind {
@@ -715,7 +715,7 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
         }
     }
     if let Some(name) = &edits.self_identity {
-        crate::plan::flat_name(name)?;
+        crate::plan::flat_name(name).map_err(|e| e.with_kind(ErrorKind::UnsupportedEdit))?;
         if identity.is_none() || !name.is_ascii() {
             return Err(Error::new("unsupported PE export identity edit"));
         }

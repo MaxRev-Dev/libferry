@@ -2,8 +2,8 @@
 
 use crate::{
     Config,
-    model::{Error, Result},
-    plan::flat_name,
+    model::{Error, ErrorKind, Result},
+    plan::{flat_name, io_error},
 };
 use std::{
     fs,
@@ -25,10 +25,10 @@ pub(super) fn candidates(config: &Config, importer: &Path, name: &str) -> Result
     let mut paths = Vec::new();
     for root in roots {
         let mut matches = Vec::new();
-        for entry in fs::read_dir(root)
-            .map_err(|e| Error::new(format!("read PE search directory {}: {e}", root.display())))?
+        for entry in
+            fs::read_dir(root).map_err(|e| io_error("read PE search directory", root, e))?
         {
-            let entry = entry.map_err(|e| Error::new(format!("read PE search entry: {e}")))?;
+            let entry = entry.map_err(|e| Error::io(format!("read PE search entry: {e}"), &e))?;
             if entry
                 .file_name()
                 .to_str()
@@ -38,10 +38,13 @@ pub(super) fn candidates(config: &Config, importer: &Path, name: &str) -> Result
             }
         }
         if matches.len() > 1 {
-            return Err(Error::new(format!(
-                "ambiguous case-insensitive PE name {name} in {}",
-                root.display()
-            )));
+            return Err(Error::of(
+                ErrorKind::Conflict,
+                format!(
+                    "ambiguous case-insensitive PE name {name} in {}",
+                    root.display()
+                ),
+            ));
         }
         paths.push(matches.pop().unwrap_or_else(|| root.join(name)));
     }

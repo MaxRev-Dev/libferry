@@ -1,14 +1,14 @@
 //! ELF inspection, editing and verification.
 
 use super::{
-    apply_import_edits, binary_error, configure_lief_logging, validate_import_edits,
-    write_lief_result,
+    apply_import_edits, binary_error, binary_io_error, configure_lief_logging, in_binary,
+    parse_error, validate_import_edits, write_lief_result,
 };
 use crate::{
     backend::{BinaryMetadata, Import, SignatureState},
     model::{
-        Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target,
-        VersionDependencyChange,
+        Abi, Architecture, BinaryFormat, Edits, Error, ErrorKind, FileRole, ImportKind, Result,
+        Target, VersionDependencyChange,
     },
 };
 use lief::{
@@ -27,12 +27,12 @@ pub(super) fn parse(path: &Path, target: Target) -> Result<elf::Binary> {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
     let metadata =
-        fs::metadata(path).map_err(|e| binary_error(path, target, format!("read binary: {e}")))?;
+        fs::metadata(path).map_err(|e| binary_io_error(path, target, "read binary: ", &e))?;
     if !metadata.is_file() || metadata.len() < 64 {
         return Err(binary_error(path, target, "not a regular ELF binary"));
     }
     let binary = elf::Binary::parse(path)
-        .ok_or_else(|| binary_error(path, target, "cannot parse ELF binary"))?;
+        .ok_or_else(|| parse_error(path, target, "cannot parse ELF binary"))?;
     let header = binary.header();
     let expected_arch = match target.architecture() {
         Architecture::Arm64 => Arch::AARCH64,
@@ -290,7 +290,8 @@ pub(super) fn expected_metadata(
     }
     apply_import_edits(&mut metadata, edits);
     if let Some(identity) = &edits.self_identity {
-        crate::model::validate_relative_path(identity, false)?;
+        crate::model::validate_relative_path(identity, false)
+            .map_err(|e| e.with_kind(ErrorKind::UnsupportedEdit))?;
         if identity.contains('/') || metadata.role != FileRole::Library {
             return Err(Error::new("invalid ELF SONAME edit"));
         }
@@ -401,8 +402,8 @@ pub(super) fn edit_elf(staged: &Path, target: Target, edits: &Edits) -> Result<(
     let mut binary = parse(staged, target)?;
     let original_alignment = minimum_load_alignment(&load_segments(&binary));
     let original = inspect_binary(&binary, staged, target)?;
-    let mut expected = expected_metadata(original.clone(), edits)
-        .map_err(|e| binary_error(staged, target, e.to_string()))?;
+    let mut expected =
+        expected_metadata(original.clone(), edits).map_err(|e| in_binary(staged, target, &e))?;
     if original == expected && edits.version_dependencies.is_empty() {
         return Ok(());
     }

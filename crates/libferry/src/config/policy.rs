@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::normalize_absolute_target;
-use crate::model::{Error, Result, SchemaVersion, Target};
+use crate::model::{Error, ErrorKind, Result, SchemaVersion, Target, invalid_config};
 
 /// A saved effective system exclusion rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +113,7 @@ struct LinuxTargetPolicy {
 
 pub(super) fn linux_policy() -> Result<LinuxPolicyData> {
     let data: LinuxPolicyData = toml::from_str(include_str!("../../data/policies/linux-gnu.toml"))
-        .map_err(|e| Error::new(format!("parse linux policy: {e}")))?;
+        .map_err(|e| invalid_config(format!("parse linux policy: {e}")))?;
     let _ = data.schema_version;
     for (name, floor) in [
         ("glibcxx", &data.glibcxx_floor),
@@ -121,7 +121,7 @@ pub(super) fn linux_policy() -> Result<LinuxPolicyData> {
     ] {
         let parts: Vec<_> = floor.split('.').collect();
         if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.parse::<u32>().is_err()) {
-            return Err(Error::new(format!("invalid reviewed {name} floor")));
+            return Err(invalid_config(format!("invalid reviewed {name} floor")));
         }
     }
     Ok(data)
@@ -132,7 +132,7 @@ pub(crate) fn linux_interpreter(target: Target) -> Result<String> {
         .targets
         .remove(&target)
         .map(|t| t.interpreter)
-        .ok_or_else(|| Error::new(format!("no ELF policy for {target}")))
+        .ok_or_else(|| invalid_config(format!("no ELF policy for {target}")))
 }
 
 fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
@@ -146,10 +146,12 @@ fn linux_rules(ids: &[String]) -> Result<Vec<PolicyRule>> {
     }
     let overlay: Overlay =
         toml::from_str(include_str!("../../data/policies/appimage-overlay.toml"))
-            .map_err(|e| Error::new(format!("parse AppImage policy: {e}")))?;
+            .map_err(|e| invalid_config(format!("parse AppImage policy: {e}")))?;
     let _ = overlay.schema_version;
     if ids.iter().any(|id| *id != data.id && *id != overlay.id) {
-        return Err(Error::new(format!("unsupported Linux policy IDs {ids:?}")));
+        return Err(invalid_config(format!(
+            "unsupported Linux policy IDs {ids:?}"
+        )));
     }
     // Even an empty selection cannot disable glibc exclusion.
     Ok(data
@@ -202,10 +204,10 @@ fn foreign_policy(target: Target) -> Result<ForeignPolicyData> {
             }
         },
         crate::model::TargetOs::Macos => include_str!("../../data/policies/macos.toml"),
-        _ => return Err(Error::new("not a foreign policy")),
+        _ => return Err(invalid_config("not a foreign policy")),
     };
     let rules: ForeignPolicyData =
-        toml::from_str(text).map_err(|e| Error::new(format!("parse system policy: {e}")))?;
+        toml::from_str(text).map_err(|e| invalid_config(format!("parse system policy: {e}")))?;
     let _ = rules.schema_version;
     Ok(rules)
 }
@@ -216,7 +218,9 @@ pub(super) fn policy_rules(target: Target, ids: &[String]) -> Result<Vec<PolicyR
     }
     let data = foreign_policy(target)?;
     if ids.iter().any(|id| *id != data.id) {
-        return Err(Error::new(format!("unsupported system policy IDs {ids:?}")));
+        return Err(invalid_config(format!(
+            "unsupported system policy IDs {ids:?}"
+        )));
     }
     let enabled = ids.contains(&data.id);
     Ok(data
@@ -303,7 +307,8 @@ fn glob_matches(pattern: &str, name: &str) -> bool {
 impl Policy {
     pub(crate) fn excluded(&self, target: Target, name: &str) -> Result<Option<String>> {
         if target.os() == crate::model::TargetOs::Macos && name.starts_with('/') {
-            normalize_absolute_target(name, target)?;
+            normalize_absolute_target(name, target)
+                .map_err(|e| e.with_kind(ErrorKind::UnsupportedInput))?;
         }
         let basename = name.rsplit('/').next().unwrap_or(name);
         let matched = |rule: &&PolicyRule| match &rule.matcher {
@@ -319,7 +324,7 @@ impl Policy {
             .iter()
             .find(|p| target_glob(target, p, basename));
         if include && exclude.is_some() {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "conflicting policy include/exclude for {basename}"
             )));
         }
@@ -354,10 +359,11 @@ impl Policy {
             parts.resize(3, 0);
             Some(parts)
         };
-        let floor = version(&self.glibc_floor).ok_or_else(|| Error::new("invalid glibc floor"))?;
+        let floor =
+            version(&self.glibc_floor).ok_or_else(|| invalid_config("invalid glibc floor"))?;
         let data = linux_policy()?;
-        let reviewed_floor =
-            version(&data.glibc_floor).ok_or_else(|| Error::new("invalid reviewed glibc floor"))?;
+        let reviewed_floor = version(&data.glibc_floor)
+            .ok_or_else(|| invalid_config("invalid reviewed glibc floor"))?;
         let target = match metadata.architecture {
             crate::model::Architecture::X64 => Target::LinuxX64,
             crate::model::Architecture::Arm64 => Target::LinuxArm64,
@@ -365,7 +371,7 @@ impl Policy {
         let reviewed = &data
             .targets
             .get(&target)
-            .ok_or_else(|| Error::new("missing target glibc policy"))?
+            .ok_or_else(|| invalid_config("missing target glibc policy"))?
             .glibc_versions;
         let mut warnings = Vec::new();
         for import in &metadata.imports {
@@ -378,7 +384,8 @@ impl Policy {
                         && version(required).is_some_and(|v| version(floor).is_some_and(|f| v > f))
                     {
                         let mut warning =
-                            Error::new(format!("{requirement} exceeds {prefix} floor {floor}")).0;
+                            Error::new(format!("{requirement} exceeds {prefix} floor {floor}"))
+                                .diagnostic;
                         warning.severity = crate::model::Severity::Warning;
                         warning.dependency = Some(import.name.clone());
                         warnings.push(warning);
@@ -391,11 +398,14 @@ impl Policy {
                                 && !reviewed.iter().any(|known| known == required))
                     })
                 {
-                    let mut err = Error::new(format!(
-                        "{requirement} exceeds glibc floor {} or is an unsupported GLIBC version for {target}",
-                        self.glibc_floor
-                    ));
-                    err.0.dependency = Some(import.name.clone());
+                    let mut err = Error::of(
+                        ErrorKind::PolicyViolation,
+                        format!(
+                            "{requirement} exceeds glibc floor {} or is an unsupported GLIBC version for {target}",
+                            self.glibc_floor
+                        ),
+                    );
+                    err.diagnostic.dependency = Some(import.name.clone());
                     return Err(err);
                 }
             }
