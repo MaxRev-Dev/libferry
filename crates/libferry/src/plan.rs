@@ -38,36 +38,44 @@ pub(crate) fn flat_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Preserve the `.so` extension and any following ABI version components.
-fn suffixed_elf_name(name: &str, suffix: &str) -> String {
-    let index = name
-        .rmatch_indices(".so")
-        .find(|(i, _)| name[*i + 3..].is_empty() || name[*i + 3..].starts_with('.'))
-        .map_or(name.len(), |(i, _)| i);
-    format!("{}{suffix}{}", &name[..index], &name[index..])
+/// Length of the name before its extension and ABI version, where a rename adds
+/// its text.
+pub(crate) fn stem_len(format: BinaryFormat, name: &str) -> usize {
+    match format {
+        BinaryFormat::Elf => name
+            .rmatch_indices(".so")
+            .find(|(i, _)| name[*i + 3..].is_empty() || name[*i + 3..].starts_with('.'))
+            .map_or(name.len(), |(i, _)| i),
+        BinaryFormat::Pe => name
+            .to_ascii_lowercase()
+            .rfind(".dll")
+            .unwrap_or(name.len()),
+        BinaryFormat::MachO => {
+            let Some(mut stem) = name.strip_suffix(".dylib") else {
+                return name.len();
+            };
+            while let Some((prefix, version)) = stem.rsplit_once('.') {
+                if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) {
+                    break;
+                }
+                stem = prefix;
+            }
+            stem.len()
+        }
+    }
 }
 
-fn suffixed_name(format: BinaryFormat, name: &str, suffix: &str) -> String {
-    if format == BinaryFormat::Elf {
-        return suffixed_elf_name(name, suffix);
-    }
-    let index = if format == BinaryFormat::Pe {
-        name.to_ascii_lowercase()
-            .rfind(".dll")
-            .unwrap_or(name.len())
-    } else if let Some(stem) = name.strip_suffix(".dylib") {
-        let mut stem = stem;
-        while let Some((prefix, version)) = stem.rsplit_once('.') {
-            if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) {
-                break;
-            }
-            stem = prefix;
-        }
-        stem.len()
-    } else {
-        name.len()
-    };
-    format!("{}{suffix}{}", &name[..index], &name[index..])
+pub(crate) fn suffixed_name(format: BinaryFormat, name: &str, suffix: &str) -> String {
+    let (stem, rest) = name.split_at(stem_len(format, name));
+    format!("{stem}{suffix}{rest}")
+}
+
+/// Whether the rename settings cover this file, unless it is a seed or plugin.
+pub(crate) fn renameable(config: &Config, metadata: &BinaryMetadata, name: &str) -> Result<bool> {
+    Ok(metadata.role == FileRole::Library
+        && !config.rename.keeps(config.target, name)
+        && !(config.target.format() == BinaryFormat::Pe
+            && (crate::config::vc_runtime(name)? || metadata.signature == SignatureState::Present)))
 }
 
 /// Slash-separated bundle directories, independent of the planning host.
@@ -394,13 +402,7 @@ fn assign_destinations(
         };
         stageable_name(config, &name)?;
         let digest = sha256(source)?;
-        if node.metadata.role == FileRole::Library
-            && !public.contains_key(source)
-            && !config.rename.keeps(config.target, &name)
-            && !(config.target.format() == BinaryFormat::Pe
-                && (crate::config::vc_runtime(&name)?
-                    || node.metadata.signature == SignatureState::Present))
-        {
+        if !public.contains_key(source) && renameable(config, &node.metadata, &name)? {
             let suffix = match config.rename.mode {
                 RenameMode::None => None,
                 RenameMode::Suffix => config.rename.suffix.clone(),
