@@ -171,6 +171,38 @@ fn deterministic_closure_relocates_and_check_detects_missing_and_leaked_members(
 }
 
 #[test]
+fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
+    for rpath in [false, true] {
+        let mut ws = Workspace::new(Target::LinuxArm64, "liba.so");
+        set_paths(&ws.input("liba.so"), rpath, "/build-only/lib:");
+        // The empty entry must not find a library in the current directory.
+        let roots = std::mem::take(&mut ws.config.search_roots);
+        assert!(plan(&ws.config).is_err());
+        ws.config.search_roots = roots;
+
+        let p = plan(&ws.config).unwrap();
+        let warnings: Vec<_> = p
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("empty ELF search path entry"))
+            .collect();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].severity, libferry::model::Severity::Warning);
+        assert_eq!(warnings[0].binary, Some(ws.input("liba.so")));
+
+        apply(&p).unwrap();
+        let staged = ws.config.output.join("liba.so");
+        let metadata = LiefBackend.inspect(&staged, p.target).unwrap();
+        assert!(metadata.rpath.is_empty());
+        assert_eq!(metadata.runpath, Some(vec!["$ORIGIN".into()]));
+
+        // A finished bundle must not search the current directory.
+        set_paths(&staged, false, "$ORIGIN:");
+        assert!(!check(&ws.config).unwrap().success());
+    }
+}
+
+#[test]
 fn loader_context_inherits_rpath_but_not_runpath_and_preserves_root_order() {
     let mut ws = Workspace::new(Target::LinuxArm64, "liba.so");
     let libs = ws.root.join("libs");
