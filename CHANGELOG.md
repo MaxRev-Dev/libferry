@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Added
 
 - `--omit-executable-search-path`, or `omit_executable_search_path` in the config
@@ -53,6 +55,7 @@ First release.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
 
-[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MaxRev-Dev/libferry/releases/tag/v0.1.0
