@@ -98,12 +98,15 @@ Differences to watch:
 
 - **Library search path.** gdal.netcore libraries have the RUNPATH
   `$ORIGIN:$ORIGIN/runtimes/<rid>/native` and tools have none. libferry writes
-  `$ORIGIN` for a flat folder, tools included, and this is not configurable. The
+  `$ORIGIN` for a flat folder, and also for tools unless you set
+  `omit_executable_search_path`. The path itself is not configurable. The
   .NET layouts tried on `linux-arm64` did not need the second entry.
 - **Tools in their own folder.** The tools then get a RUNPATH that leads to the
-  library folder, such as `$ORIGIN/../../runtimes/<rid>/native`. A package that
-  copies the tools into the application folder must remove it, because it would
-  point outside the application. See [limits](../limits.md#linux-elf).
+  library folder, such as `$ORIGIN/../../runtimes/<rid>/native`. In a package that
+  copies the tools into the application folder, it would point outside the
+  application. Set `omit_executable_search_path = true` in the config file, so that
+  tools have no RUNPATH, and set `LD_LIBRARY_PATH` when starting them. See
+  [programs without a search path](../cli.md#programs-without-a-search-path).
 - **System libraries.** The two projects keep separate lists. For example,
   gdal.netcore treats `libcrypt` as a system library and libferry's `linux-gnu`
   policy does not. Compare the plan with the current package, and use
