@@ -330,7 +330,8 @@ pub fn plan(config: &Config) -> Result<Plan> {
     let mut warnings = Vec::new();
     let nodes = resolve::discover(&config, &mut warnings)
         .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))?;
-    protect_sources(&config, &config.output, nodes.keys().cloned(), true)?;
+    protect_sources(&config, &config.output, nodes.keys().cloned(), true)
+        .map_err(changed_source)?;
     let public = public_destinations(&config, &nodes)?;
     let placements = assign_destinations(&config, &nodes, &public)?;
     let mut files = Vec::new();
@@ -356,6 +357,24 @@ struct Placement {
     role: FileRole,
 }
 
+/// Discovery and placement cover every file, unless a path resolves to another file
+/// than before.
+fn changed_while_planning(source: &Path) -> Error {
+    Error::of(
+        ErrorKind::ChangedInput,
+        format!("input changed while planning: {}", source.display()),
+    )
+}
+
+fn placement<'a>(
+    placements: &'a BTreeMap<PathBuf, Placement>,
+    source: &Path,
+) -> Result<&'a Placement> {
+    placements
+        .get(source)
+        .ok_or_else(|| changed_while_planning(source))
+}
+
 /// Destinations and roles chosen by the seeds and native plugin extras.
 fn public_destinations(
     config: &Config,
@@ -373,8 +392,11 @@ fn public_destinations(
                 destination: Some(extra.destination.clone()),
             }),
     ) {
-        let source = resolve::canonical_file(&seed.path)?;
-        let metadata = &nodes[&source].metadata;
+        let source = resolve::canonical_file(&seed.path).map_err(changed_source)?;
+        let metadata = &nodes
+            .get(&source)
+            .ok_or_else(|| changed_while_planning(&source))?
+            .metadata;
         let role = seed.role.unwrap_or(metadata.role);
         if role != metadata.role
             && !(role == FileRole::Plugin && metadata.role == FileRole::Library)
@@ -435,7 +457,7 @@ fn assign_destinations(
             basename(source)?
         };
         stageable_name(config, &name)?;
-        let digest = sha256(source)?;
+        let digest = sha256(source).map_err(changed_source)?;
         if !public.contains_key(source) && renameable(config, &node.metadata, &name)? {
             let suffix = match config.rename.mode {
                 RenameMode::None => None,
@@ -480,11 +502,11 @@ fn plan_native(
     placements: &BTreeMap<PathBuf, Placement>,
     warnings: &mut Vec<Diagnostic>,
 ) -> Result<PlannedFile> {
-    let placement = &placements[source];
+    let placement = placement(placements, source)?;
     let metadata = &node.metadata;
     let mut edits = Edits {
         self_identity: identity_edit(config, source, metadata, &placement.destination)?,
-        lookup_paths: lookup_path_edit(config, node, &placement.destination, placements),
+        lookup_paths: lookup_path_edit(config, node, &placement.destination, placements)?,
         select_slice: metadata.fat_input.then_some(metadata.architecture),
         ..Edits::default()
     };
@@ -530,12 +552,12 @@ fn lookup_path_edit(
     node: &Node,
     destination: &str,
     placements: &BTreeMap<PathBuf, Placement>,
-) -> Option<Vec<String>> {
+) -> Result<Option<Vec<String>>> {
     let metadata = &node.metadata;
     let token = match metadata.format {
         BinaryFormat::Elf => "$ORIGIN",
         BinaryFormat::MachO => "@loader_path",
-        BinaryFormat::Pe => return None,
+        BinaryFormat::Pe => return Ok(None),
     };
     let mut paths = Vec::new();
     if !config.omits_search_path(metadata.role)
@@ -545,7 +567,8 @@ fn lookup_path_edit(
         for (_, edge) in &node.edges {
             let path = match edge {
                 Edge::Bundled(dependency) => {
-                    lookup_path(token, destination, &placements[dependency].destination)
+                    let dependency = placement(placements, dependency)?;
+                    lookup_path(token, destination, &dependency.destination)
                 }
                 Edge::MissingWeak(_) => token.to_owned(),
                 Edge::System(_) => continue,
@@ -562,7 +585,7 @@ fn lookup_path_edit(
     } else {
         metadata.rpath != paths
     };
-    changed.then_some(paths)
+    Ok(changed.then_some(paths))
 }
 
 /// Refuse a program reference that goes through a parent folder, such as
@@ -627,7 +650,7 @@ fn plan_imports(
     edits: &mut Edits,
     warnings: &mut Vec<Diagnostic>,
 ) -> Result<Vec<ResolvedImport>> {
-    let destination = &placements[source].destination;
+    let destination = &placement(placements, source)?.destination;
     let mut imports = Vec::new();
     for (import, edge) in &node.edges {
         let resolution = match edge {
@@ -667,7 +690,7 @@ fn plan_imports(
                 }
             }
             Edge::Bundled(dependency) => {
-                let dependency_destination = &placements[dependency].destination;
+                let dependency_destination = &placement(placements, dependency)?.destination;
                 let new_name = reference_name(config, destination, dependency_destination);
                 if import.name != new_name
                     && !(node.metadata.format == BinaryFormat::Pe
@@ -802,7 +825,7 @@ fn warning(
 fn plan_data(config: &Config, files: &mut Vec<PlannedFile>) -> Result<()> {
     for extra in &config.extras {
         if extra.kind == ExtraKind::Data {
-            let source = resolve::canonical_file(&extra.source)?;
+            let source = resolve::canonical_file(&extra.source).map_err(changed_source)?;
             crate::backend::validate_data(&source)?;
             files.push(PlannedFile {
                 sha256: sha256(&source)?,
@@ -857,5 +880,63 @@ impl Plan {
             return Err(io_error("write plan file", &path, error));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Target,
+        config::{ConfigPatch, Preset},
+    };
+
+    type Nodes = BTreeMap<PathBuf, Node>;
+
+    fn discovered() -> (Config, PathBuf, Nodes) {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/binaries/linux-x64")
+            .canonicalize()
+            .unwrap();
+        let overrides = ConfigPatch {
+            target: Some(Target::LinuxX64),
+            output: Some("bundle".into()),
+            search_roots: Some(vec![input.clone()]),
+            seeds: Some(vec![Seed {
+                path: input.join("liba.so"),
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        };
+        let config = Config::merge(&Preset::flat().unwrap(), None, overrides, &input).unwrap();
+        let nodes = resolve::discover(&config, &mut Vec::new()).unwrap();
+        assert_eq!(nodes.len(), 3);
+        (config, input, nodes)
+    }
+
+    // A build that replaces a symlink while planning changes the canonical path of
+    // a file, so the path is not among the discovered ones.
+    #[test]
+    fn seed_replaced_while_planning_is_an_error() {
+        let (config, input, mut nodes) = discovered();
+        nodes.remove(&input.join("liba.so")).unwrap();
+        let error = public_destinations(&config, &nodes).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ChangedInput, "{error}");
+        assert!(error.to_string().contains("liba.so"), "{error}");
+    }
+
+    #[test]
+    fn dependency_replaced_while_planning_is_an_error() {
+        let (config, input, mut nodes) = discovered();
+        nodes.remove(&input.join("libb.so.1")).unwrap();
+        let public = public_destinations(&config, &nodes).unwrap();
+        let placements = assign_destinations(&config, &nodes, &public).unwrap();
+        let source = input.join("liba.so");
+        let node = &nodes[&source];
+        let result = plan_native(&config, &source, node, &placements, &mut Vec::new());
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ChangedInput, "{error}");
+        assert!(error.to_string().contains("libb.so.1"), "{error}");
     }
 }
