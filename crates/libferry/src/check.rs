@@ -1,5 +1,7 @@
 //! Standalone verification: inspect the bundle, not the original input roots.
 
+mod names;
+
 use crate::{
     CheckReport, Config,
     config::ExtraKind,
@@ -115,8 +117,11 @@ pub(crate) fn candidates(
 /// Findings cover unsupported or unlisted files, symlinks, files outside the
 /// layout, missing extras and dependencies, names and lookup paths that are not
 /// relocatable, system libraries in the bundle, glibc limits, and Mach-O files
-/// that are fat or lack a valid signature. A missing weak dependency is only a
-/// warning.
+/// that are fat or lack a valid signature.
+///
+/// Warnings do not fail the check. They include a missing weak dependency and a
+/// library left unrenamed beside its renamed copy.
+/// Unrenamed copies are found only with the rename settings used for planning.
 ///
 /// # Errors
 ///
@@ -144,7 +149,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         return Err(Error::new("bundle root must be a real directory"));
     }
     let mut findings: Vec<Diagnostic> = Vec::new();
-    let mut members = BTreeMap::new();
+    let mut members = names::Members::new();
     let extras: BTreeMap<_, _> = config
         .extras
         .iter()
@@ -357,6 +362,7 @@ pub fn check(config: &Config) -> Result<CheckReport> {
             }
         }
     }
+    findings.extend(names::unrenamed_copies(config, &members)?);
     findings.sort();
     Ok(CheckReport::new(findings))
 }

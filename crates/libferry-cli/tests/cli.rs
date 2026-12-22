@@ -476,6 +476,86 @@ fn win_arm64_plan_apply_and_check_report_pe_edits() {
 }
 
 #[test]
+fn check_reports_unrenamed_copies_with_the_rename_flags_of_plan() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let stage = |name: &str, flag: &str| {
+        let (bundle, plan) = (root.join(name), root.join(format!("{name}.json")));
+        success(&[
+            "plan",
+            "--target",
+            "linux-arm64",
+            "--seed",
+            s(&fixture.join("liba.so")),
+            "--search-root",
+            s(&fixture),
+            flag,
+            "--output",
+            s(&bundle),
+            "--plan-file",
+            s(&plan),
+        ]);
+        success(&["apply", "--plan-file", s(&plan)]);
+        bundle
+    };
+    let old = stage("old", "--rename=none");
+    for flag in ["--suffix=-vendor", "--rename=hash"] {
+        let bundle = stage(&flag.replace(['-', '='], ""), flag);
+        let check = |flags: &[&str]| {
+            let mut args = vec!["check", "--target", "linux-arm64", "--output", s(&bundle)];
+            args.extend(flags);
+            let result = invoke(&args);
+            (
+                result.status.code().unwrap(),
+                String::from_utf8(result.stdout).unwrap(),
+                String::from_utf8(result.stderr).unwrap(),
+            )
+        };
+        let (code, _, stderr) = check(&[flag]);
+        assert_eq!((code, &*stderr), (0, ""), "nothing is left over yet");
+        // This library has no dependencies, so nothing else is wrong.
+        let name = "libc-fixture.so.1";
+        fs::copy(old.join(name), bundle.join(name)).unwrap();
+        // Without rename settings, a suffix is not guessed.
+        let (code, _, stderr) = check(&[]);
+        assert_eq!((code, &*stderr), (0, ""));
+        let (code, stdout, stderr) = check(&[flag]);
+        assert_eq!(code, 0);
+        assert!(stdout.contains("Bundle check passed"), "{stdout}");
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        assert!(stderr.starts_with("warning: unrenamed copy left beside libc-fixture-"));
+        assert!(stderr.contains("libc-fixture.so.1)"), "{stderr}");
+        let (code, stdout, stderr) = check(&[flag, "--json"]);
+        assert_eq!((code, &*stderr), (0, ""));
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(report["success"], true);
+        let findings = report["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["severity"], "warning");
+        assert_eq!(findings[0]["target"], "linux-arm64");
+        let binary = Path::new(findings[0]["binary"].as_str().unwrap());
+        assert_eq!(binary, bundle.join(name));
+        let (code, _, stderr) = check(&[flag, "--keep", "libc-*.so.*"]);
+        assert_eq!((code, &*stderr), (0, ""));
+        // An error still fails the check, with the warning counted beside it.
+        fs::remove_file(bundle.join("liba.so")).unwrap();
+        fs::write(bundle.join("liba.so"), b"not a library").unwrap();
+        let (code, _, stderr) = check(&[flag]);
+        assert_eq!(code, 1);
+        assert!(stderr.contains("1 errors, 1 warnings"), "{stderr}");
+    }
+    for flags in [["--suffix=vendor", "--json"], ["--rename=suffix", "--json"]] {
+        let mut args = vec!["check", "--target", "linux-arm64", "--output", s(&old)];
+        args.extend(flags);
+        assert_eq!(invoke(&args).status.code(), Some(2), "{flags:?}");
+    }
+}
+
+#[test]
 fn version_names_the_program() {
     let output = Command::new(env!("CARGO_BIN_EXE_libferry"))
         .arg("--version")

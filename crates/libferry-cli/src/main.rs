@@ -41,15 +41,6 @@ enum Commands {
         /// Allow replacing Mach-O signatures and entitlements with ad-hoc signatures.
         #[arg(long)]
         allow_macho_signature_loss: bool,
-        /// Rename internal bundled libraries, preserving entry/keep names.
-        #[arg(long, value_enum)]
-        rename: Option<CliRenameMode>,
-        /// Fixed hyphenated suffix (e.g. -vendor); implies suffix rename mode.
-        #[arg(long, allow_hyphen_values = true)]
-        suffix: Option<String>,
-        /// Basename glob exempt from renaming (repeatable).
-        #[arg(long = "keep")]
-        keep: Vec<String>,
         /// Saved plan JSON path (must not already exist).
         #[arg(long)]
         plan_file: PathBuf,
@@ -101,13 +92,21 @@ struct Settings {
     /// Optional strict v1 TOML configuration overriding preset values.
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Rename internal bundled libraries, preserving entry/keep names. For check, repeat the setting used for plan to find unrenamed copies.
+    #[arg(long, value_enum)]
+    rename: Option<CliRenameMode>,
+    /// Fixed hyphenated suffix (e.g. -vendor); implies suffix rename mode.
+    #[arg(long, allow_hyphen_values = true)]
+    suffix: Option<String>,
+    /// Basename glob exempt from renaming (repeatable).
+    #[arg(long = "keep")]
+    keep: Vec<String>,
 }
 
 fn configuration(
     settings: Settings,
     seeds: Vec<PathBuf>,
     roots: Vec<PathBuf>,
-    rename: Option<RenamePatch>,
     redist_roots: Vec<PathBuf>,
     allow_pe_signature_loss: bool,
     allow_macho_signature_loss: bool,
@@ -155,7 +154,14 @@ fn configuration(
             redist_roots: (!redist_roots.is_empty()).then_some(redist_roots),
             allow_pe_signature_loss: allow_pe_signature_loss.then_some(true),
             allow_macho_signature_loss: allow_macho_signature_loss.then_some(true),
-            rename,
+            rename: Some(RenamePatch {
+                mode: settings
+                    .rename
+                    .map(Into::into)
+                    .or_else(|| settings.suffix.as_ref().map(|_| RenameMode::Suffix)),
+                suffix: settings.suffix,
+                keep: (!settings.keep.is_empty()).then_some(settings.keep),
+            }),
             ..Default::default()
         },
         &cwd,
@@ -187,22 +193,12 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             redist_roots,
             allow_pe_signature_loss,
             allow_macho_signature_loss,
-            rename,
-            suffix,
-            keep,
             plan_file,
         } => {
             let config = configuration(
                 settings,
                 seeds,
                 search_roots,
-                Some(RenamePatch {
-                    mode: rename
-                        .map(Into::into)
-                        .or_else(|| suffix.as_ref().map(|_| RenameMode::Suffix)),
-                    suffix,
-                    keep: (!keep.is_empty()).then_some(keep),
-                }),
                 redist_roots,
                 allow_pe_signature_loss,
                 allow_macho_signature_loss,
@@ -280,16 +276,8 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Check { settings, json } => {
-            let config = configuration(
-                settings,
-                Vec::new(),
-                Vec::new(),
-                None,
-                Vec::new(),
-                false,
-                false,
-            )
-            .map_err(config_error)?;
+            let config = configuration(settings, Vec::new(), Vec::new(), Vec::new(), false, false)
+                .map_err(config_error)?;
             let report = check(&config).map_err(operation)?;
             let success = report.success();
             if json {
