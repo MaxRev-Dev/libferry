@@ -299,6 +299,8 @@ pub struct ConfigPatch {
     pub allow_pe_signature_loss: Option<bool>,
     /// Consent to replace non-ad-hoc Mach-O signatures or entitlements. Defaults to false.
     pub allow_macho_signature_loss: Option<bool>,
+    /// Leave executables without a library search path. Defaults to false.
+    pub omit_executable_search_path: Option<bool>,
     /// Extra plugins and data.
     pub extras: Option<Vec<Extra>>,
 }
@@ -400,11 +402,22 @@ pub struct Config {
     /// Consent to replace non-ad-hoc Mach-O signatures or entitlements.
     #[serde(default)]
     pub allow_macho_signature_loss: bool,
+    /// Leave executables without a library search path: no `DT_RUNPATH` or `DT_RPATH` on
+    /// Linux and no `LC_RPATH` on macOS, not even one from the input. Whoever starts them
+    /// must then supply [`Layout::library_dir`]. Libraries keep their search path. No effect
+    /// on Windows, whose files have none.
+    #[serde(default)]
+    pub omit_executable_search_path: bool,
     /// Extra plugins and data.
     pub extras: Vec<Extra>,
 }
 
 impl Config {
+    /// Whether files with this role must have no library search path.
+    pub(crate) fn omits_search_path(&self, role: FileRole) -> bool {
+        self.omit_executable_search_path && role == FileRole::Executable
+    }
+
     /// Merge preset, file fields (parsed with `ConfigPatch::from_toml`) and
     /// CLI fields, resolving CLI host paths relative to the explicit cwd.
     ///
@@ -471,6 +484,10 @@ impl Config {
             allow_macho_signature_loss: cli
                 .allow_macho_signature_loss
                 .or(file.allow_macho_signature_loss)
+                .unwrap_or(false),
+            omit_executable_search_path: cli
+                .omit_executable_search_path
+                .or(file.omit_executable_search_path)
                 .unwrap_or(false),
             extras: cli.extras.or(file.extras).unwrap_or_default(),
         };

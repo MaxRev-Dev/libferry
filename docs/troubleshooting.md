@@ -18,6 +18,8 @@ main part of the message below.
 | `editing PE images with an unreadable load configuration is unsupported` | libferry can copy this Windows file but not edit it. Keep its name and the names of its dependencies with `--keep` |
 | `Mach-O signature-loss consent required` | A signed macOS file must be edited. Accept an ad-hoc signature with `--allow-macho-signature-loss` |
 | `@executable_path requires an explicit executable context` | Name the program that will load the library with [`executable_context`](configuration.md) |
+| `omit_executable_search_path requires the libraries of a program in library_dir` | A program without a search path needs a library that a seed or plugin entry puts in another folder. Remove that `destination`, or plan without the option |
+| `omit_executable_search_path does not remove fixed @loader_path references` (warning) | Set [`macho_identity_style = "rpath"`](configuration.md#layout) if the programs will be copied to another folder |
 
 ## When applying
 
@@ -35,6 +37,8 @@ main part of the message below.
 |---|---|
 | `unrenamed copy left beside NAME` (warning) | The bundle also holds the renamed library. Remove the old copy and run `check` again. If the file belongs there, for example because it is a seed, pass its name with `--keep` |
 | `more than one version of a library` (warning) | A program may load both and crash or misbehave. If only one is needed, remove the other from the search roots or rebuild the library that asks for it, then run `plan` again. If both are needed, test that they work together. `plan` gives the same message |
+| `bundled ELF dependency requires origin-relative RUNPATH`, `Mach-O @rpath dependency requires relative LC_RPATH` | The file cannot find its libraries. If it is a program planned with [`--omit-executable-search-path`](cli.md#programs-without-a-search-path), pass the same flag or config file to `check` |
+| `executable has a library search path, but omit_executable_search_path is set` | The program was not planned with this option. Run `plan` again with it |
 
 ## The check passes, but the program does not start
 
@@ -44,6 +48,8 @@ main part of the message below.
   seed or a [plugin](configuration.md#extra-files).
 - **A library left to the system** that the other machine does not have. `plan.json`
   lists each one with the rule that matched.
+- **A program planned without a search path.** Whoever starts it must
+  [supply the library folder](cli.md#programs-without-a-search-path).
 - **Missing data files.** Add them as [extra files](configuration.md#extra-files).
 
 The system can show what it tries to load: `LD_DEBUG=libs ./program` on Linux,

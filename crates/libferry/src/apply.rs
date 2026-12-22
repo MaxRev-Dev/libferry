@@ -211,10 +211,14 @@ pub fn apply(plan: &Plan) -> Result<()> {
                         .excluded(plan.target, final_name)?
                         .is_none() =>
                 {
-                    let selected =
-                        crate::check::candidates(&file.destination, &metadata, final_name)?
-                            .iter()
-                            .find_map(|candidate| find_member(candidate));
+                    let selected = crate::check::candidates(
+                        &plan.config,
+                        &file.destination,
+                        &metadata,
+                        final_name,
+                    )?
+                    .iter()
+                    .find_map(|candidate| find_member(candidate));
                     if !selected.is_some_and(|member| {
                         member.kind == FileKind::Native && member.destination == *destination
                     }) {
@@ -241,9 +245,14 @@ pub fn apply(plan: &Plan) -> Result<()> {
                             final_name,
                         ) =>
                 {
-                    if crate::check::candidates(&file.destination, &metadata, final_name)?
-                        .iter()
-                        .any(|candidate| find_member(candidate).is_some())
+                    if crate::check::candidates(
+                        &plan.config,
+                        &file.destination,
+                        &metadata,
+                        final_name,
+                    )?
+                    .iter()
+                    .any(|candidate| find_member(candidate).is_some())
                     {
                         return Err(Error::new(format!(
                             "planned missing weak dependency {final_name} is present in the bundle"

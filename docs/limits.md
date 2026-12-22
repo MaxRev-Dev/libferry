@@ -42,9 +42,9 @@
 - When programs and libraries are in different folders, a program gets a search path
   such as `$ORIGIN/../lib`. Keep the bundle's folders together. If you copy the
   program elsewhere on its own, the path can point outside your application, and the
-  program may load a library that someone else put there. If you must move it, remove
-  its RUNPATH first, for example with `patchelf --remove-rpath`, and provide the
-  libraries another way.
+  program may load a library that someone else put there. If you must move it, use
+  [`--omit-executable-search-path`](cli.md#programs-without-a-search-path) and provide
+  the libraries another way.
 - Long new names or search paths can make `apply` refuse an edit with
   `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
   on systems with large memory pages. Use a shorter suffix.
@@ -84,6 +84,12 @@
   following symlinks, as in macOS itself.
 - References use `@loader_path` by default, or `@rpath` with
   `macho_identity_style = "rpath"`.
+- A program copied away from its libraries has the same problem as
+  [on Linux](#linux-elf). `--omit-executable-search-path` removes every `LC_RPATH`
+  from programs, but `@loader_path/../...` references are fixed paths and stay, and
+  `plan` warns about them. Set `macho_identity_style = "rpath"` as well. The program
+  then has only `@rpath/NAME` references that it cannot resolve itself, so whoever
+  starts it must [supply the folder](cli.md#programs-without-a-search-path).
 - Missing weak (optional) imports produce warnings.
 - Edits need free space in the file header. Link with
   `-Wl,-headerpad,0x1000` if necessary.

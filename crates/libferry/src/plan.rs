@@ -266,6 +266,8 @@ pub(crate) fn protect_sources(
 /// - two files get the same destination;
 /// - a system library would be bundled, or the glibc floor is exceeded;
 /// - a needed edit is unsupported or lacks signature-loss consent;
+/// - an executable planned without a search path needs a library outside
+///   [`Layout::library_dir`](crate::config::Layout::library_dir);
 /// - a data extra is a native binary.
 ///
 /// ```no_run
@@ -313,6 +315,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             &mut warnings,
         )?);
     }
+    check_omitted_search_paths(&config, &files, &mut warnings)?;
     let native = files
         .iter()
         .map(|file| (file.destination.as_str(), file.source.as_path()));
@@ -509,8 +512,9 @@ fn lookup_path_edit(
         BinaryFormat::Pe => return None,
     };
     let mut paths = Vec::new();
-    if metadata.format == BinaryFormat::Elf
-        || config.layout.macho_identity_style == MachoIdentityStyle::Rpath
+    if !config.omits_search_path(metadata.role)
+        && (metadata.format == BinaryFormat::Elf
+            || config.layout.macho_identity_style == MachoIdentityStyle::Rpath)
     {
         for (_, edge) in &node.edges {
             let path = match edge {
@@ -527,11 +531,56 @@ fn lookup_path_edit(
         }
     }
     let changed = if metadata.format == BinaryFormat::Elf {
-        !metadata.rpath.is_empty() || metadata.runpath.as_ref() != Some(&paths)
+        let wanted = (!paths.is_empty()).then_some(&paths);
+        !metadata.rpath.is_empty() || metadata.runpath.as_ref() != wanted
     } else {
         metadata.rpath != paths
     };
     changed.then_some(paths)
+}
+
+/// Without a search path, programs find only libraries in the library folder,
+/// which their caller must supply. Fixed `@loader_path` references do not depend
+/// on a search path, so warn that they still lead to the old place.
+fn check_omitted_search_paths(
+    config: &Config,
+    files: &[PlannedFile],
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<()> {
+    let mut warned = false;
+    for file in files
+        .iter()
+        .filter(|file| config.omits_search_path(file.role))
+    {
+        for import in &file.imports {
+            let DependencyResolution::Bundled { destination } = &import.resolution else {
+                continue;
+            };
+            let reference = reference_name(config, &file.destination, destination);
+            if reference.starts_with("@loader_path/") {
+                if reference.starts_with("@loader_path/../") && !warned {
+                    warnings.push(warning(
+                        config,
+                        &file.source,
+                        Some(&reference),
+                        "omit_executable_search_path does not remove fixed @loader_path references to libraries outside the program's folder; set macho_identity_style = \"rpath\" if programs will be copied elsewhere",
+                    ));
+                    warned = true;
+                }
+            } else if parent_dir(destination) != config.layout.library_dir {
+                return Err(resolve::contextual(
+                    Error::new(format!(
+                        "omit_executable_search_path requires the libraries of a program in library_dir ({}), not {destination}",
+                        config.layout.library_dir
+                    )),
+                    config,
+                    &file.source,
+                    Some(&import.name),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn push_unique<T: PartialEq>(items: &mut Vec<T>, item: T) {

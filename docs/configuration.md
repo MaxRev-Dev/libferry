@@ -24,6 +24,7 @@ them. There are no variables or templates, and no environment lookup.
 | `executable_context` | The program that `@executable_path` refers to (macOS) |
 | `allow_pe_signature_loss` | Default `false`. Allow removing Authenticode signatures |
 | `allow_macho_signature_loss` | Default `false`. Allow replacing real macOS signatures |
+| `omit_executable_search_path` | Default `false`. Leave programs [without a library search path](cli.md#programs-without-a-search-path). Use the same value for `plan` and `check` |
 | `extras` | List of tables: `source`, `kind` (`data` or `plugin`), `destination` |
 
 ### `[policy]`
