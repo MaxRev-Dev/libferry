@@ -1,6 +1,6 @@
 use crate::backend::{EditingBackend, LiefBackend, SignatureState};
 use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
-use crate::{Config, Target, apply, check, plan};
+use crate::{Config, ErrorKind, Target, apply, check, plan};
 use std::{fs, path::Path};
 
 #[test]
@@ -73,6 +73,92 @@ fn wrong_thin_architecture_is_rejected() {
     assert!(LiefBackend.inspect(&source, Target::OsxArm64).is_ok());
 }
 
+/// LIEF 1.0.0's weak_dylib constructor crashes through its Rust bridge.
+/// Add a synthetic weak edge in the trusted fixture's reserved header
+/// padding for static tests only (this variant is never executed).
+fn add_weak_import(path: &Path, name: &str) {
+    let mut bytes = fs::read(path).unwrap();
+    let get = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    let commands = get(16);
+    let commands_size = get(20);
+    let name = [name.as_bytes(), b"\0"].concat();
+    let command_size = (24 + name.len()).next_multiple_of(8);
+    let offset = 32 + commands_size as usize;
+    assert!(bytes[offset..offset + command_size].iter().all(|b| *b == 0));
+    bytes[offset..offset + 4].copy_from_slice(&0x80000018u32.to_le_bytes());
+    bytes[offset + 4..offset + 8].copy_from_slice(&(command_size as u32).to_le_bytes());
+    bytes[offset + 8..offset + 12].copy_from_slice(&24u32.to_le_bytes());
+    bytes[offset + 24..offset + 24 + name.len()].copy_from_slice(&name);
+    bytes[16..20].copy_from_slice(&(commands + 1).to_le_bytes());
+    bytes[20..24].copy_from_slice(&(commands_size + command_size as u32).to_le_bytes());
+    fs::write(path, bytes).unwrap();
+}
+
+/// One thin library without a search path and the given weak import, as a seed.
+fn weak_import_setup(root: &Path, name: &str) -> Config {
+    use crate::config::MachoIdentityStyle;
+    use lief::macho::{FatBinary, commands::LoadCommandTypes};
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    let input = root.join("input");
+    fs::create_dir(&input).unwrap();
+    let entry = input.join("libc-fixture.1.dylib");
+    fs::copy(fixtures.join("libc-fixture.1.dylib"), &entry).unwrap();
+    let fat = FatBinary::parse(&entry).unwrap();
+    let mut binary = fat.iter().next().unwrap();
+    binary.remove_commands_by_type(LoadCommandTypes::Rpath);
+    binary.write(&entry);
+    add_weak_import(&entry, name);
+    let overrides = ConfigPatch {
+        target: Some(Target::OsxArm64),
+        output: Some(root.join("bundle")),
+        seeds: Some(vec![Seed::new(entry)]),
+        ..Default::default()
+    };
+    let mut config = Config::merge(&Preset::flat().unwrap(), None, overrides, root).unwrap();
+    config.layout.macho_identity_style = MachoIdentityStyle::Rpath;
+    config
+}
+
+#[test]
+fn weak_import_with_an_unsafe_planned_search_path_is_an_invalid_plan() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let config = weak_import_setup(&root, "@rpath/absent.dylib");
+    let mut bundle = plan(&config).unwrap();
+    bundle.files[0].edits.lookup_paths = Some(vec!["@loader_path/..".into()]);
+    let error = apply(&bundle).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidPlan, "{error}");
+    assert!(error.to_string().contains("escapes bundle"), "{error}");
+}
+
+#[test]
+fn weak_import_found_by_only_one_of_two_importers_is_a_conflict() {
+    use lief::macho::{FatBinary, commands::RPath};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = weak_import_setup(&root, "@rpath/libb.1.dylib");
+    // The second seed loads the first and gives it a search path with the library.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
+    let deps = root.join("input/deps");
+    fs::create_dir(&deps).unwrap();
+    fs::copy(fixtures.join("libb.1.dylib"), deps.join("libb.1.dylib")).unwrap();
+    let importer = root.join("input/importer.dylib");
+    fs::copy(fixtures.join("libb.1.dylib"), &importer).unwrap();
+    let fat = FatBinary::parse(&importer).unwrap();
+    let mut binary = fat.iter().next().unwrap();
+    for path in ["@loader_path/deps", "@loader_path"] {
+        binary.add_command(RPath::new(path)).unwrap();
+    }
+    binary.write(&importer);
+    config.seeds.push(Seed::new(importer));
+    let error = plan(&config).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Conflict, "{error}");
+    assert!(
+        error.to_string().contains("across loader contexts"),
+        "{error}"
+    );
+}
+
 #[test]
 fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     use crate::config::MachoIdentityStyle;
@@ -104,24 +190,7 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     binary.remove_commands_by_type(LoadCommandTypes::Rpath);
     binary.add_command(RPath::new("@loader_path/deps")).unwrap();
     binary.write(&entry);
-    // LIEF 1.0.0's weak_dylib constructor crashes through its Rust bridge.
-    // Add a synthetic weak edge in the trusted fixture's reserved header
-    // padding for static tests only (this variant is never executed).
-    let mut bytes = fs::read(&entry).unwrap();
-    let get = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-    let commands = get(16);
-    let commands_size = get(20);
-    let name = b"@loader_path/absent.dylib\0";
-    let command_size = (24 + name.len()).next_multiple_of(8);
-    let offset = 32 + commands_size as usize;
-    assert!(bytes[offset..offset + command_size].iter().all(|b| *b == 0));
-    bytes[offset..offset + 4].copy_from_slice(&0x80000018u32.to_le_bytes());
-    bytes[offset + 4..offset + 8].copy_from_slice(&(command_size as u32).to_le_bytes());
-    bytes[offset + 8..offset + 12].copy_from_slice(&24u32.to_le_bytes());
-    bytes[offset + 24..offset + 24 + name.len()].copy_from_slice(name);
-    bytes[16..20].copy_from_slice(&(commands + 1).to_le_bytes());
-    bytes[20..24].copy_from_slice(&(commands_size + command_size as u32).to_le_bytes());
-    fs::write(&entry, bytes).unwrap();
+    add_weak_import(&entry, "@loader_path/absent.dylib");
     let mut config = Config::merge(
         &Preset::flat().unwrap(),
         None,
