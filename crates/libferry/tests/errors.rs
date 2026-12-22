@@ -153,6 +153,9 @@ fn unreadable_input_is_not_a_damaged_one() {
         }
         let error = assert_kind(ws.plan(rid, seed, ""), ErrorKind::Io);
         assert_eq!(error.io_kind(), Some(io::ErrorKind::PermissionDenied));
+        let cause = fs::File::open(&path).unwrap_err().to_string();
+        assert!(error.to_string().contains(&cause), "{error}");
+        assert!(!error.to_string().contains("cannot parse"), "{error}");
     }
 }
 

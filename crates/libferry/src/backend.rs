@@ -164,10 +164,9 @@ fn binary_io_error(path: &Path, target: Target, action: &str, error: &std::io::E
 
 /// LIEF does not say why it cannot parse a file. Find out if it can be read at all.
 fn parse_error(path: &Path, target: Target, message: &str) -> Error {
-    let error = binary_error(path, target, message);
     match fs::File::open(path) {
-        Ok(_) => error,
-        Err(cause) => error.because_of(&Error::io("", &cause)),
+        Ok(_) => binary_error(path, target, message),
+        Err(cause) => binary_io_error(path, target, "read binary: ", &cause),
     }
 }
 
