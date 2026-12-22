@@ -27,7 +27,7 @@ fn bundle(target: Target, names: &[&str]) -> (TempDir, Config) {
     let library = fixtures(target).join(match target.format() {
         BinaryFormat::Elf => "libc-fixture.so.1",
         BinaryFormat::MachO => "libc-fixture.1.dylib",
-        BinaryFormat::Pe => "c-dependency.dll",
+        _ => "c-dependency.dll",
     });
     let seeds = names.iter().enumerate().map(|(i, name)| {
         // One folder each, so that names differing only in case can coexist.
@@ -35,11 +35,9 @@ fn bundle(target: Target, names: &[&str]) -> (TempDir, Config) {
         fs::create_dir(&dir).unwrap();
         let path = dir.join(name.rsplit('/').next().unwrap());
         fs::copy(&library, &path).unwrap();
-        Seed {
-            path,
-            role: None,
-            destination: Some((*name).into()),
-        }
+        let mut seed = Seed::new(path);
+        seed.destination = Some((*name).into());
+        seed
     });
     let mut config = Config::merge(
         &Preset::flat().unwrap(),
@@ -63,18 +61,16 @@ fn bundle(target: Target, names: &[&str]) -> (TempDir, Config) {
 }
 
 fn suffix(text: &str) -> Rename {
-    Rename {
-        mode: RenameMode::Suffix,
-        suffix: Some(text.into()),
-        keep: Vec::new(),
-    }
+    let mut rename = Rename::default();
+    rename.mode = RenameMode::Suffix;
+    rename.suffix = Some(text.into());
+    rename
 }
 
 fn hash() -> Rename {
-    Rename {
-        mode: RenameMode::Hash,
-        ..Default::default()
-    }
+    let mut rename = Rename::default();
+    rename.mode = RenameMode::Hash;
+    rename
 }
 
 /// Runs `check` twice and requires the same, successful report.
@@ -234,10 +230,10 @@ fn configured_seeds_and_plugins_are_not_reported() {
     let names = ["libfoo.so.1", "libfoo-vendor.so.1"];
     let (_temp, mut config) = bundle(Target::LinuxX64, &names);
     config.rename = suffix("-vendor");
-    let seed = |path: &str, destination: Option<&str>| Seed {
-        path: config.output.join("..").join(path),
-        role: None,
-        destination: destination.map(Into::into),
+    let seed = |path: &str, destination: Option<&str>| {
+        let mut seed = Seed::new(config.output.join("..").join(path));
+        seed.destination = destination.map(Into::into);
+        seed
     };
     let seeds = [
         (seed("sdk/libfoo.so.1", None), 0),
@@ -250,11 +246,11 @@ fn configured_seeds_and_plugins_are_not_reported() {
         assert_eq!(warnings(&config).len(), expected, "{:?}", config.seeds);
     }
     config.seeds.clear();
-    config.extras = vec![Extra {
-        source: config.output.join("unused"),
-        kind: ExtraKind::Plugin,
-        destination: "libfoo.so.1".into(),
-    }];
+    config.extras = vec![Extra::new(
+        config.output.join("unused"),
+        ExtraKind::Plugin,
+        "libfoo.so.1",
+    )];
     assert_eq!(warnings(&config), []);
 }
 
@@ -286,11 +282,7 @@ fn programs_are_not_reported() {
     let mut program = config.clone();
     program.output = output.with_file_name("program");
     program.search_roots = vec![input.clone()];
-    program.seeds = vec![Seed {
-        path: input.join("fixture"),
-        role: None,
-        destination: None,
-    }];
+    program.seeds = vec![Seed::new(input.join("fixture"))];
     apply(&plan(&program).unwrap()).unwrap();
     for entry in fs::read_dir(&program.output).unwrap() {
         let entry = entry.unwrap();
@@ -322,11 +314,7 @@ fn source_library_left_in_a_planned_bundle_is_a_warning() {
                     target: Some(target),
                     output: Some(root.join("old")),
                     search_roots: Some(vec![input.clone()]),
-                    seeds: Some(vec![Seed {
-                        path: input.join(seed),
-                        role: None,
-                        destination: None,
-                    }]),
+                    seeds: Some(vec![Seed::new(input.join(seed))]),
                     ..Default::default()
                 },
                 &root,
@@ -469,11 +457,7 @@ fn plan_records_two_versions_with_their_source() {
         let root = temp.path().canonicalize().unwrap();
         config.output = root.join("again");
         config.seeds = (0..2)
-            .map(|i| Seed {
-                path: root.join(format!("input-{i}")).join(names[i]),
-                role: None,
-                destination: None,
-            })
+            .map(|i| Seed::new(root.join(format!("input-{i}")).join(names[i])))
             .collect();
         let planned = plan(&config).unwrap();
         if target.format() == BinaryFormat::Pe {
@@ -585,10 +569,12 @@ fn plan_compares_the_versions_of_plugins() {
     let root = temp.path().canonicalize().unwrap();
     config.output = root.join("again");
     config.extras = (0..2)
-        .map(|i| Extra {
-            source: root.join(format!("input-{i}")).join(names[i]),
-            kind: ExtraKind::Plugin,
-            destination: format!("plugins/{}", names[i]),
+        .map(|i| {
+            Extra::new(
+                root.join(format!("input-{i}")).join(names[i]),
+                ExtraKind::Plugin,
+                format!("plugins/{}", names[i]),
+            )
         })
         .collect();
     let planned = plan(&config).unwrap();

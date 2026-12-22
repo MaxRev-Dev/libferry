@@ -10,6 +10,7 @@ use crate::model::{Error, ErrorKind, Result, SchemaVersion, Target, invalid_conf
 /// A saved effective system exclusion rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PolicyRule {
     /// Policy ID and pattern, as `ID:PATTERN`.
     pub id: String,
@@ -22,6 +23,7 @@ pub struct PolicyRule {
 /// Test applied to a dependency name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PolicyMatch {
     /// Glob (`*`, `?`) on the file name. Case-insensitive for Windows.
     Basename(String),
@@ -35,6 +37,7 @@ pub enum PolicyMatch {
 /// [`Config::merge`](super::Config::merge) builds the rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Policy {
     /// Selected policies: `linux-gnu` and `appimage-overlay` for Linux, `macos` or `windows`. Mandatory exclusions apply even when empty.
     pub ids: Vec<String>,
@@ -61,6 +64,8 @@ impl Default for Policy {
 }
 
 /// Partial [`Policy`]. A `None` field keeps the earlier value; lists replace.
+///
+/// Like [`ConfigPatch`](super::ConfigPatch), it is written with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyPatch {

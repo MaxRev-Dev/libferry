@@ -53,6 +53,7 @@ impl From<SchemaVersion> for u32 {
 /// # Ok::<(), libferry::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Target {
     /// `linux-x64`: 64-bit x86 Linux with glibc.
     #[serde(rename = "linux-x64")]
@@ -157,6 +158,7 @@ impl FromStr for Target {
 /// Operating system family of a [`Target`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TargetOs {
     /// Linux.
     Linux,
@@ -169,6 +171,7 @@ pub enum TargetOs {
 /// Supported CPU architectures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Architecture {
     /// x86-64.
     X64,
@@ -179,6 +182,7 @@ pub enum Architecture {
 /// Binary interface of a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Abi {
     /// Linux with glibc.
     Gnu,
@@ -191,6 +195,7 @@ pub enum Abi {
 /// Native object file format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum BinaryFormat {
     /// Linux ELF.
     Elf,
@@ -203,6 +208,7 @@ pub enum BinaryFormat {
 /// How a bundle member is used. It selects the default [`Layout`](crate::config::Layout) directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum FileRole {
     /// A shared library.
     Library,
@@ -214,7 +220,8 @@ pub enum FileRole {
     Data,
 }
 
-/// Whether a planned file is inspected as a binary or only copied.
+/// Whether a planned file is inspected as a binary or only copied. There is no third
+/// way, so matches can be exhaustive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
@@ -227,6 +234,7 @@ pub enum FileKind {
 /// The loader mechanism that names a dependency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ImportKind {
     /// An ordinary load-time dependency.
     Normal,
@@ -245,6 +253,7 @@ pub enum ImportKind {
 /// A dependency entry of a planned file and how it was resolved.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ResolvedImport {
     /// Original name in the source binary, before any rename.
     pub name: String,
@@ -257,18 +266,22 @@ pub struct ResolvedImport {
 /// Outcome of resolving one import.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum DependencyResolution {
     /// Satisfied by another file in the bundle.
+    #[non_exhaustive]
     Bundled {
         /// Bundle-relative `/`-separated path of the provider.
         destination: String,
     },
     /// Left to the target system by a policy rule. It is not copied.
+    #[non_exhaustive]
     System {
         /// Identifier of the matching rule, or `user-exclude:PATTERN`.
         rule: String,
     },
     /// A Mach-O weak dependency that was not found.
+    #[non_exhaustive]
     MissingWeak {
         /// Why the dependency was left out.
         reason: String,
@@ -278,6 +291,7 @@ pub enum DependencyResolution {
 /// A recorded change to one dependency name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ImportRename {
     /// Name currently stored in the binary.
     pub old_name: String,
@@ -290,6 +304,7 @@ pub struct ImportRename {
 /// Renames the library in an ELF version requirement record. It must match an [`ImportRename`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct VersionDependencyChange {
     /// Library name currently in the record.
     pub old_name: String,
@@ -300,6 +315,7 @@ pub struct VersionDependencyChange {
 /// How PE names are rewritten. [`plan`](crate::plan()) chooses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PeEditBackend {
     /// New names fit in the space of the old ones.
     InPlace,
@@ -315,6 +331,7 @@ pub enum PeEditBackend {
 /// unchanged; an empty replacement path list means remove existing paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Edits {
     /// Dependency names to change.
     pub imports: Vec<ImportRename>,
@@ -338,6 +355,7 @@ pub struct Edits {
 /// One file of the bundle and every action to take on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PlannedFile {
     /// Absolute host path of the input file.
     pub source: PathBuf,
@@ -362,9 +380,11 @@ pub struct PlannedFile {
 
 /// A reviewed, serializable description of a bundle, made by [`plan`](crate::plan()).
 ///
-/// A plan holds absolute host paths. Use it on the filesystem where it was made.
+/// Get one from [`plan`](crate::plan()) or [`Plan::from_json`]. A plan holds absolute
+/// host paths. Use it on the filesystem where it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Plan {
     /// Plan format version.
     pub schema_version: SchemaVersion,
@@ -387,14 +407,13 @@ pub struct Plan {
 const POLICY_DATA_VERSION: u32 = 4;
 
 impl Plan {
-    /// Builds a plan for the current policy version, validates it and sorts it.
-    ///
-    /// The target and output root are taken from `config`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when [`Plan::validate`] rejects the result.
-    pub fn new(config: Config, files: Vec<PlannedFile>, warnings: Vec<Diagnostic>) -> Result<Self> {
+    /// Builds a plan for the current policy version, validates it and sorts it. The
+    /// target and output root are taken from `config`.
+    pub(crate) fn new(
+        config: Config,
+        files: Vec<PlannedFile>,
+        warnings: Vec<Diagnostic>,
+    ) -> Result<Self> {
         let mut plan = Self {
             schema_version: SchemaVersion,
             policy_version: POLICY_DATA_VERSION,
@@ -588,7 +607,7 @@ impl Plan {
     }
 }
 
-/// Whether a diagnostic is fatal.
+/// Whether a diagnostic is fatal. It is or it is not, so matches can be exhaustive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
@@ -601,6 +620,7 @@ pub enum Severity {
 /// A warning or error with the context needed to act on it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Diagnostic {
     /// Warning or error.
     pub severity: Severity,
@@ -647,6 +667,7 @@ impl fmt::Display for Diagnostic {
 /// assert!(!CheckReport::new(vec![error]).success());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CheckReport {
     /// Warnings and errors found in the bundle.
     pub findings: Vec<Diagnostic>,

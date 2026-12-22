@@ -10,6 +10,7 @@ use crate::model::{Result, SchemaVersion, Target, invalid_config};
 /// Settings of a preset for one target.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PresetTarget {
     /// Bundle directories. All four are required.
     pub layout: Layout,
@@ -21,6 +22,7 @@ pub struct PresetTarget {
 /// A preset's literal layouts and policy selections, keyed by allowed RID.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Preset {
     /// Must be 1.
     pub schema_version: SchemaVersion,

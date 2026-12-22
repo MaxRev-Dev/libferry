@@ -24,11 +24,7 @@
 //! let cli = ConfigPatch {
 //!     target: Some(Target::LinuxX64),
 //!     output: Some("bundle".into()),
-//!     seeds: Some(vec![Seed {
-//!         path: "build/libapp.so".into(),
-//!         role: None,
-//!         destination: None,
-//!     }]),
+//!     seeds: Some(vec![Seed::new("build/libapp.so")]),
 //!     search_roots: Some(vec!["sysroot/lib".into()]),
 //!     ..Default::default()
 //! };

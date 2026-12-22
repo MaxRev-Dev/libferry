@@ -22,8 +22,18 @@ pub use preset::{Preset, PresetTarget};
 use policy::{linux_policy, policy_rules, target_glob};
 
 /// An entry binary whose dependencies are bundled.
+///
+/// Make one with [`Seed::new`] and set the optional fields if needed.
+///
+/// ```
+/// use libferry::{config::Seed, model::FileRole};
+///
+/// let mut seed = Seed::new("build/libfoo.so");
+/// seed.role = Some(FileRole::Plugin);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Seed {
     /// Host path of the binary. Absolute once merged.
     pub path: PathBuf,
@@ -33,9 +43,21 @@ pub struct Seed {
     pub destination: Option<String>,
 }
 
+impl Seed {
+    /// Takes the role from the binary and the destination from the layout.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            role: None,
+            destination: None,
+        }
+    }
+}
+
 /// Kind of an explicitly listed extra file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ExtraKind {
     /// Copied unchanged. Must not be a native binary.
     Data,
@@ -46,6 +68,7 @@ pub enum ExtraKind {
 /// A file or data directory that dependency discovery would not find.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Extra {
     /// Host path. Absolute once merged. A data source may be a non-empty directory without symlinks.
     pub source: PathBuf,
@@ -53,6 +76,21 @@ pub struct Extra {
     pub kind: ExtraKind,
     /// Bundle-relative path of the file, or of the directory for a data directory.
     pub destination: String,
+}
+
+impl Extra {
+    /// Copies `source` to `destination` in the bundle.
+    pub fn new(
+        source: impl Into<PathBuf>,
+        kind: ExtraKind,
+        destination: impl Into<String>,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            kind,
+            destination: destination.into(),
+        }
+    }
 }
 
 /// Expand data directories into the same file entries used for ordinary extras.
@@ -134,6 +172,7 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
 /// Maps absolute paths stored in binaries to host directories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PathMapping {
     /// Absolute path on the target, such as `/opt/sdk` or `C:\\sdk`. Matches whole components.
     pub target_prefix: String,
@@ -141,9 +180,20 @@ pub struct PathMapping {
     pub host_root: PathBuf,
 }
 
+impl PathMapping {
+    /// Reads paths below `target_prefix` from `host_root`.
+    pub fn new(target_prefix: impl Into<String>, host_root: impl Into<PathBuf>) -> Self {
+        Self {
+            target_prefix: target_prefix.into(),
+            host_root: host_root.into(),
+        }
+    }
+}
+
 /// How internal libraries are renamed to avoid name collisions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum RenameMode {
     /// Keep names. This is the default.
     #[default]
@@ -160,6 +210,7 @@ pub enum RenameMode {
 /// signed libraries are not renamed either.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Rename {
     /// Renaming method.
     pub mode: RenameMode,
@@ -170,6 +221,8 @@ pub struct Rename {
 }
 
 /// Partial [`Rename`]. A `None` field keeps the earlier value.
+///
+/// Like [`ConfigPatch`], it is written with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenamePatch {
@@ -207,6 +260,7 @@ impl Rename {
 /// How bundled Mach-O libraries refer to each other.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum MachoIdentityStyle {
     /// `@loader_path/...` names. This is the default.
     #[default]
@@ -221,6 +275,7 @@ pub enum MachoIdentityStyle {
 /// Windows targets the library, executable and plugin directories must be the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Layout {
     /// Directory for libraries.
     pub library_dir: String,
@@ -236,6 +291,8 @@ pub struct Layout {
 }
 
 /// Partial [`Layout`]. A `None` field keeps the earlier value.
+///
+/// Like [`ConfigPatch`], it is written with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutPatch {
@@ -273,6 +330,23 @@ impl Layout {
 
 /// Explicit config-file or CLI fields. Absence means keep the previous value.
 /// The schema version is mandatory when parsing a TOML file.
+///
+/// Set the fields you need and end with `..Default::default()`, also if you set all
+/// of them. New settings add fields to the patches in any release.
+///
+/// ```
+/// use libferry::config::{ConfigPatch, RenameMode, RenamePatch, Seed};
+///
+/// let patch = ConfigPatch {
+///     seeds: Some(vec![Seed::new("build/libapp.so")]),
+///     rename: Some(RenamePatch {
+///         mode: Some(RenameMode::Hash),
+///         ..Default::default()
+///     }),
+///     ..Default::default()
+/// };
+/// assert_eq!(patch.output, None);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigPatch {
@@ -377,8 +451,11 @@ impl ConfigPatch {
 
 /// Fully resolved configuration recorded in a saved plan. No ambient loader
 /// search paths, CLI values or host architecture defaults are consulted.
+///
+/// Make one with [`Config::merge`]. The fields can be changed afterwards.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Config {
     /// Target platform.
     pub target: Target,
@@ -636,10 +713,7 @@ impl Config {
     /// let cli = ConfigPatch {
     ///     target: Some(Target::LinuxX64),
     ///     output: Some("bundle".into()),
-    ///     path_mappings: Some(vec![PathMapping {
-    ///         target_prefix: "/opt/sdk".into(),
-    ///         host_root: host.clone(),
-    ///     }]),
+    ///     path_mappings: Some(vec![PathMapping::new("/opt/sdk", &host)]),
     ///     ..Default::default()
     /// };
     /// let config = Config::merge(&Preset::flat()?, None, cli, &host)?;
