@@ -202,15 +202,18 @@ fn programs_get_a_search_path_by_default_and_none_with_the_option() {
         };
         for &existing in existing_paths(target) {
             for omit in [false, true] {
-                // libferry refuses to add a path to this program once LIEF has
-                // rewritten it (`invalid PT_LOAD layout`, see the Linux limits).
-                if target == Target::LinuxArm64 && existing == Existing::Absent && !omit {
-                    continue;
-                }
                 let context = format!("{target} {existing:?} omit={omit}");
                 let mut ws = Workspace::for_target(target);
                 set_path(&ws.program(), target, existing);
                 ws.config.omit_executable_search_path = omit;
+                // A non-PIE program with 64 KB alignment and no room for a new
+                // path. See the Linux limits.
+                if target == Target::LinuxArm64 && existing == Existing::Absent && !omit {
+                    let error = apply(&plan(&ws.config).unwrap()).unwrap_err();
+                    assert!(error.0.message.contains("invalid PT_LOAD layout"));
+                    assert!(!ws.config.output.exists());
+                    continue;
+                }
                 let plan = ws.build();
                 assert_eq!(plan.config.omit_executable_search_path, omit, "{context}");
                 assert!(plan.warnings.iter().all(|w| !w.message.contains("omit_")));
