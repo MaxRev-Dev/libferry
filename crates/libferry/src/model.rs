@@ -71,7 +71,7 @@ format_version! {
 /// assert!("linux-musl-x64".parse::<Target>().is_err());
 /// # Ok::<(), libferry::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Target {
     /// `linux-x64`: 64-bit x86 Linux with glibc.
@@ -175,7 +175,7 @@ impl FromStr for Target {
 }
 
 /// Operating system family of a [`Target`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum TargetOs {
@@ -188,7 +188,7 @@ pub enum TargetOs {
 }
 
 /// Supported CPU architectures.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Architecture {
@@ -199,7 +199,7 @@ pub enum Architecture {
 }
 
 /// Binary interface of a target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Abi {
@@ -212,7 +212,7 @@ pub enum Abi {
 }
 
 /// Native object file format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BinaryFormat {
@@ -225,7 +225,7 @@ pub enum BinaryFormat {
 }
 
 /// How a bundle member is used. It selects the default [`Layout`](crate::config::Layout) directory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FileRole {
@@ -241,7 +241,7 @@ pub enum FileRole {
 
 /// Whether a planned file is inspected as a binary or only copied. There is no third
 /// way, so matches can be exhaustive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
     /// An ELF, PE or Mach-O file.
@@ -251,7 +251,7 @@ pub enum FileKind {
 }
 
 /// The loader mechanism that names a dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ImportKind {
@@ -332,7 +332,7 @@ pub struct VersionDependencyChange {
 }
 
 /// How PE names are rewritten. [`plan`](crate::plan()) chooses it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PeEditBackend {
@@ -627,7 +627,7 @@ impl Plan {
 }
 
 /// Whether a diagnostic is fatal. It is or it is not, so matches can be exhaustive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// Reported, but does not make a check fail.

@@ -384,3 +384,24 @@ fn structured_diagnostics_round_trip_and_findings_determine_success() {
     assert!(report.success());
     assert_eq!(serde_json::to_value(&report).unwrap()["success"], true);
 }
+
+#[test]
+fn small_enums_work_as_keys_of_hash_maps() {
+    use libferry::config::{ExtraKind, MachoIdentityStyle, RenameMode};
+    use libferry::model::{FileKind, FileRole, ImportKind, PeEditBackend};
+    fn key<T: std::hash::Hash + Eq + Copy>() {}
+    key::<Target>();
+    key::<TargetOs>();
+    key::<Architecture>();
+    key::<Abi>();
+    key::<BinaryFormat>();
+    key::<FileRole>();
+    key::<FileKind>();
+    key::<ImportKind>();
+    key::<PeEditBackend>();
+    key::<Severity>();
+    key::<libferry::ErrorKind>();
+    key::<ExtraKind>();
+    key::<RenameMode>();
+    key::<MachoIdentityStyle>();
+}
