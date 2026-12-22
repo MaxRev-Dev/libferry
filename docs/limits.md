@@ -42,12 +42,22 @@
 - When programs and libraries are in different folders, a program gets a search path
   such as `$ORIGIN/../lib`. Keep the bundle's folders together. If you copy the
   program elsewhere on its own, the path can point outside your application, and the
-  program may load a library that someone else put there. If you must move it, remove
-  its RUNPATH first, for example with `patchelf --remove-rpath`, and provide the
-  libraries another way.
-- Long new names or search paths can make `apply` refuse an edit with
-  `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
-  on systems with large memory pages. Use a shorter suffix.
+  program may load a library that someone else put there. If you must move it, use
+  [`--omit-executable-search-path`](cli.md#programs-without-a-search-path) and provide
+  the libraries another way.
+- `apply` can refuse to edit a program with `invalid PT_LOAD layout`. This was seen
+  with `linux-arm64` programs linked by LLD (also used by Zig) as non-PIE, that is,
+  for a fixed address, with its default 64 KB alignment. If the new search path does
+  not fit in the space of the old one, or there was none, the edit adds parts
+  aligned to only 4 KB. Such a file would not load on systems with 64 KB memory
+  pages, so libferry does not write the bundle. Much longer library names can have
+  the same effect. Link the program in one of these ways instead:
+  - as PIE (`-pie`);
+  - with `-Wl,-z,max-page-size=4096`, if it never runs on systems with larger pages;
+  - with a long placeholder path, such as `-Wl,-rpath,/` followed by 200 letters.
+- ELF files with more than one `RUNPATH` entry, or more than one `RPATH` entry, are
+  refused by `plan`, also with `--omit-executable-search-path`. One entry with several
+  paths separated by colons is fine.
 - Requiring newer GLIBCXX or CXXABI versions than the policy expects produces a
   warning. Compatibility of GCC and other runtimes is your responsibility. See
   [policies](policies.md).
@@ -84,6 +94,13 @@
   following symlinks, as in macOS itself.
 - References use `@loader_path` by default, or `@rpath` with
   `macho_identity_style = "rpath"`.
+- A program copied away from its libraries has the same problem as
+  [on Linux](#linux-elf). `--omit-executable-search-path` removes every `LC_RPATH`
+  from programs. Fixed references through a parent folder, such as
+  `@loader_path/../lib/NAME`, have the same effect, so `plan` and `check` refuse
+  them. With `macho_identity_style = "rpath"` the program has `@rpath/NAME`
+  references instead. It cannot resolve these itself, so whoever starts it must
+  [supply the folder](cli.md#programs-without-a-search-path).
 - Missing weak (optional) imports produce warnings.
 - Edits need free space in the file header. Link with
   `-Wl,-headerpad,0x1000` if necessary.

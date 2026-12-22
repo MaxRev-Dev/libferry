@@ -596,6 +596,57 @@ fn plan_and_apply_print_the_warning_about_two_versions() {
 }
 
 #[test]
+fn search_path_option_works_as_a_flag_and_in_the_config_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-arm64")
+        .canonicalize()
+        .unwrap();
+    let seed = fixture.join("fixture");
+    let config = root.join("config.toml");
+    fs::write(
+        &config,
+        "schema_version = 1\nomit_executable_search_path = true\n",
+    )
+    .unwrap();
+    let flag = ["--omit-executable-search-path"];
+    let file = ["--config", s(&config)];
+    for (name, option) in [
+        ("default", &[][..]),
+        ("flag", &flag[..]),
+        ("file", &file[..]),
+    ] {
+        let bundle = root.join(name);
+        let plan = root.join(format!("{name}.json"));
+        let common = ["--target", "linux-arm64", "--preset", "appdir"];
+        let mut args = vec!["plan"];
+        args.extend(common);
+        args.extend(["--seed", s(&seed), "--search-root", s(&fixture)]);
+        args.extend(["--output", s(&bundle), "--plan-file", s(&plan)]);
+        args.extend(option);
+        success(&args);
+        let saved = libferry::Plan::from_json(&fs::read_to_string(&plan).unwrap()).unwrap();
+        let omitted = name != "default";
+        assert_eq!(saved.config.omit_executable_search_path, omitted);
+        success(&["apply", "--plan-file", s(&plan)]);
+
+        for (option, accepts) in [
+            (&[][..], !omitted),
+            (&flag[..], omitted),
+            (&file[..], omitted),
+        ] {
+            let mut args = vec!["check", "--output", s(&bundle)];
+            args.extend(common);
+            args.extend(option);
+            let result = invoke(&args);
+            let expected = if accepts { 0 } else { 1 };
+            assert_eq!(result.status.code(), Some(expected), "{args:?}: {result:?}");
+        }
+    }
+}
+
+#[test]
 fn version_names_the_program() {
     let output = Command::new(env!("CARGO_BIN_EXE_libferry"))
         .arg("--version")

@@ -62,6 +62,7 @@ Two of its warnings are about file names. Warnings do not change the exit code:
 | `--rename MODE` | plan, check | `none`, `suffix` or `hash` |
 | `--suffix TEXT` | plan, check | Suffix starting with a hyphen, such as `-vendor`. Implies `--rename suffix`. Write `--suffix=-vendor` |
 | `--keep GLOB` | plan, check | File names not to rename (`*` and `?` wildcards). Repeatable |
+| `--omit-executable-search-path` | plan, check | Leave programs without a [library search path](#programs-without-a-search-path) |
 | `--allow-pe-signature-loss` | plan | Allow removing Authenticode signatures from Windows files that must be edited |
 | `--allow-macho-signature-loss` | plan | Allow replacing a real macOS signature or entitlements with an ad-hoc signature |
 | `--plan-file FILE` | plan, apply | Plan file: new for plan, existing for apply |
@@ -93,6 +94,40 @@ the SHA-256 of the original file.
 These are never renamed: seeds, plugin extras, programs, names matching
 `--keep`, Visual C++ runtime DLLs and signed Windows files. The default is no
 renaming, except with the `jni` preset.
+
+## Programs without a search path
+
+By default, a program finds its libraries through a search path stored in the file
+(`RUNPATH` on Linux, `LC_RPATH` on macOS), such as `$ORIGIN/../lib`. It is relative
+to the program.
+
+> **Warning:** if you copy the program to another folder, the path points somewhere
+> else, possibly outside your application. The program may then load a library that
+> another user put there.
+
+If programs will be copied on their own, pass `--omit-executable-search-path` to
+both `plan` and `check`, or set `omit_executable_search_path = true` in the config
+file. Programs then have no search path at all, even if the original file had one.
+Libraries keep theirs, so they still find each other.
+
+Whoever starts such a program must supply the bundle's `library_dir`:
+
+- **Linux:** set `LD_LIBRARY_PATH` to it. Without it, the program does not start, or
+  uses a copy of the library installed on the system.
+- **macOS:** set `DYLD_LIBRARY_PATH` to it. The system ignores this variable for
+  programs with the hardened runtime, and removes it when a system program such as
+  `/bin/sh` is in between. If programs and libraries are in different folders, also
+  set [`macho_identity_style = "rpath"`](configuration.md#layout). Otherwise `plan`
+  stops, because the program would refer to its libraries by a fixed path through a
+  parent folder, such as `@loader_path/../lib/liba.dylib`.
+- **Windows:** the flag is accepted and changes nothing, because Windows programs
+  store no search path.
+
+With the flag, `check` requires that programs have no search path and no reference
+through a parent folder, and that the libraries they need directly are in
+`library_dir` or at a fixed path below the program. It cannot see whether the path is
+supplied when the program starts. Without the flag, it still fails for a program
+that cannot find its libraries.
 
 ## Another target
 

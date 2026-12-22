@@ -266,6 +266,9 @@ pub(crate) fn protect_sources(
 /// - two files get the same destination;
 /// - a system library would be bundled, or the glibc floor is exceeded;
 /// - a needed edit is unsupported or lacks signature-loss consent;
+/// - an executable planned without a search path needs a library outside
+///   [`Layout::library_dir`](crate::config::Layout::library_dir), or refers to one
+///   through a parent folder;
 /// - a data extra is a native binary.
 ///
 /// ```no_run
@@ -313,6 +316,7 @@ pub fn plan(config: &Config) -> Result<Plan> {
             &mut warnings,
         )?);
     }
+    check_omitted_search_paths(&config, &files)?;
     let native = files
         .iter()
         .map(|file| (file.destination.as_str(), file.source.as_path()));
@@ -509,8 +513,9 @@ fn lookup_path_edit(
         BinaryFormat::Pe => return None,
     };
     let mut paths = Vec::new();
-    if metadata.format == BinaryFormat::Elf
-        || config.layout.macho_identity_style == MachoIdentityStyle::Rpath
+    if !config.omits_search_path(metadata.role)
+        && (metadata.format == BinaryFormat::Elf
+            || config.layout.macho_identity_style == MachoIdentityStyle::Rpath)
     {
         for (_, edge) in &node.edges {
             let path = match edge {
@@ -527,11 +532,59 @@ fn lookup_path_edit(
         }
     }
     let changed = if metadata.format == BinaryFormat::Elf {
-        !metadata.rpath.is_empty() || metadata.runpath.as_ref() != Some(&paths)
+        let wanted = (!paths.is_empty()).then_some(&paths);
+        !metadata.rpath.is_empty() || metadata.runpath.as_ref() != wanted
     } else {
         metadata.rpath != paths
     };
     changed.then_some(paths)
+}
+
+/// Refuse a program reference that goes through a parent folder, such as
+/// `@loader_path/../lib/NAME`. It leads outside the application if the program is
+/// copied, just as a search path would. Absolute paths do not move with the program.
+pub(crate) fn refuse_parent_reference(reference: &str) -> Result<()> {
+    if !reference.starts_with('/') && reference.split('/').any(|part| part == "..") {
+        return Err(Error::new(
+            "program refers to a library through a parent folder, which omit_executable_search_path does not allow; set macho_identity_style = \"rpath\"",
+        ));
+    }
+    Ok(())
+}
+
+/// Without a search path, programs find only libraries in the library folder,
+/// which their caller must supply, or at a fixed path below their own folder.
+fn check_omitted_search_paths(config: &Config, files: &[PlannedFile]) -> Result<()> {
+    for file in files
+        .iter()
+        .filter(|file| config.omits_search_path(file.role))
+    {
+        for import in &file.imports {
+            let (reference, result) = match &import.resolution {
+                DependencyResolution::Bundled { destination } => {
+                    let reference = reference_name(config, &file.destination, destination);
+                    let result = if !reference.starts_with("@loader_path/")
+                        && parent_dir(destination) != config.layout.library_dir
+                    {
+                        Err(Error::new(format!(
+                            "omit_executable_search_path requires the libraries of a program in library_dir ({}), not {destination}",
+                            config.layout.library_dir
+                        )))
+                    } else {
+                        refuse_parent_reference(&reference)
+                    };
+                    (reference, result)
+                }
+                DependencyResolution::System { .. } => {
+                    (import.name.clone(), refuse_parent_reference(&import.name))
+                }
+                // Rewritten to the program's own folder.
+                DependencyResolution::MissingWeak { .. } => continue,
+            };
+            result.map_err(|e| resolve::contextual(e, config, &file.source, Some(&reference)))?;
+        }
+    }
+    Ok(())
 }
 
 fn push_unique<T: PartialEq>(items: &mut Vec<T>, item: T) {

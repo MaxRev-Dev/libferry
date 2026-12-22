@@ -9,7 +9,7 @@ use crate::{
         BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, ImportKind, Result, Severity,
         SignatureState, safe_component, validate_relative_path,
     },
-    plan::{basename, flat_name, in_dir, io_error, parent_dir},
+    plan::{basename, flat_name, in_dir, io_error, parent_dir, refuse_parent_reference},
     resolve::{contextual, inspect},
 };
 use std::{
@@ -52,17 +52,24 @@ fn expand(destination: &str, value: &str, tokens: &[&str]) -> Result<String> {
     Err(Error::new(format!("nonrelocatable loader path {value:?}")))
 }
 
-/// Candidate destinations for one bundled import, in loader order.
+/// Candidate destinations for one bundled import, in loader order. A program
+/// planned without a search path relies on its caller to supply the library folder.
 pub(crate) fn candidates(
+    config: &Config,
     destination: &str,
     metadata: &BinaryMetadata,
     name: &str,
 ) -> Result<Vec<String>> {
+    let omitted = config.omits_search_path(metadata.role);
+    let supplied = |name| Ok(vec![in_dir(&config.layout.library_dir, name)]);
     match metadata.format {
         BinaryFormat::Elf => {
             flat_name(name)?;
             if name.contains('$') {
                 return Err(Error::new("unsupported token in ELF dependency name"));
+            }
+            if omitted {
+                return supplied(name);
             }
             let paths = metadata.runpath.as_ref().ok_or_else(|| {
                 Error::new("bundled ELF dependency requires origin-relative RUNPATH")
@@ -86,6 +93,9 @@ pub(crate) fn candidates(
                 Ok(vec![path])
             } else if let Some(leaf) = name.strip_prefix("@rpath/") {
                 flat_name(leaf)?;
+                if omitted {
+                    return supplied(leaf);
+                }
                 if metadata.rpath.is_empty() {
                     return Err(Error::new(
                         "Mach-O @rpath dependency requires relative LC_RPATH",
@@ -112,7 +122,8 @@ pub(crate) fn candidates(
 ///
 /// It reads only the bundle, not the seeds, search roots or a saved plan, so it
 /// works after the bundle is moved. Use the same target, policy, layout, seed
-/// destinations and extras as for planning. It changes nothing and runs no input.
+/// destinations, extras and [`Config::omit_executable_search_path`] as for planning.
+/// It changes nothing and runs no input.
 ///
 /// Findings cover unsupported or unlisted files, symlinks, files outside the
 /// layout, missing extras and dependencies, names and lookup paths that are not
@@ -237,6 +248,13 @@ pub fn check(config: &Config) -> Result<CheckReport> {
                         "native member outside configured layout: {destination}"
                     )));
                 }
+                if config.omits_search_path(metadata.role)
+                    && (!metadata.rpath.is_empty() || metadata.runpath.is_some())
+                {
+                    return Err(Error::new(
+                        "executable has a library search path, but omit_executable_search_path is set",
+                    ));
+                }
                 match metadata.format {
                     BinaryFormat::Elf => {
                         if metadata.role == FileRole::Library && metadata.self_identity.is_none() {
@@ -323,13 +341,16 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         for dependency in &metadata.imports {
             let name = &dependency.name;
             let result = (|| {
+                if config.omits_search_path(metadata.role) {
+                    refuse_parent_reference(name)?;
+                }
                 if config.policy.excluded(config.target, name)?.is_some() {
                     if metadata.format != BinaryFormat::MachO {
                         flat_name(name)?;
                     }
                     return Ok(());
                 }
-                let candidates = candidates(destination, metadata, name)?;
+                let candidates = candidates(config, destination, metadata, name)?;
                 let first = candidates
                     .iter()
                     .map(|candidate| key(candidate))

@@ -101,6 +101,9 @@ struct Settings {
     /// Basename glob exempt from renaming (repeatable).
     #[arg(long = "keep")]
     keep: Vec<String>,
+    /// Leave executables without a library search path (RUNPATH on Linux, LC_RPATH on macOS). Whoever starts them must supply the library folder. For check, repeat the setting used for plan.
+    #[arg(long)]
+    omit_executable_search_path: bool,
 }
 
 fn configuration(
@@ -154,6 +157,7 @@ fn configuration(
             redist_roots: (!redist_roots.is_empty()).then_some(redist_roots),
             allow_pe_signature_loss: allow_pe_signature_loss.then_some(true),
             allow_macho_signature_loss: allow_macho_signature_loss.then_some(true),
+            omit_executable_search_path: settings.omit_executable_search_path.then_some(true),
             rename: Some(RenamePatch {
                 mode: settings
                     .rename
