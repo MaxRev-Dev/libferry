@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 /// Expand only target-independent $ORIGIN. $LIB and $PLATFORM depend on
 /// distribution/hardware details not represented by a RID; refuse to guess.
 fn expand(config: &Config, importer: &Path, value: &str) -> Result<Option<PathBuf>> {
+    // glibc reads an empty entry, such as one left by a trailing colon, as the
+    // current directory. That says nothing about the bundle, so do not search it.
+    if value.is_empty() {
+        return Ok(None);
+    }
     let origin = importer
         .parent()
         .ok_or_else(|| Error::new("ELF importer has no parent"))?;
