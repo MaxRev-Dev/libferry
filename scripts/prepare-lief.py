@@ -12,6 +12,7 @@ archives = {
     'osx-x64': ('x86_64-apple-darwin', '752900165a6478f4eb06191dd8e8129840bd42fdca29eb6babaee68ca3d2e3b3'),
     'osx-arm64': ('aarch64-apple-darwin', '8b4539a3f3ca98f64d10cf983b70136f545dfaf0f9b5425bf678216d312f8d1a'),
     'win-x64': ('MD-x86_64-pc-windows-msvc', '8fe3cc36cdea253b3430b06c3ab6d9da4e29eff39fbcf3cb8455ee7019e538b0'),
+    'win-arm64': ('MD-aarch64-pc-windows-msvc', 'ff387fcc959077d90f57baaf9b446198205d97209fcac6b9aa3d68d2e5829d2f'),
 }
 target, expected = archives[os.environ['RID']]
 name = f'LIEF-rs-{target}.zip'

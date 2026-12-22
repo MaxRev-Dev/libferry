@@ -38,6 +38,11 @@ jobs:
             rid: win-x64
             package: maxrev.gdal.windowsruntime.minimal
             sha256: 16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0
+          # GDAL has no win-arm64 package, so this job bundles the x64 one.
+          - runner: windows-11-arm
+            rid: win-arm64
+            package: maxrev.gdal.windowsruntime.minimal
+            sha256: 16385c72c2d91a041b65b2a3cf6fbdcf87d8eeba53a91bf072edb904349016b0
     name: Native ${{ matrix.rid }}
     runs-on: ${{ matrix.runner }}
     env:
@@ -83,8 +88,8 @@ jobs:
               with ZipFile(archive) as fixture:
                   fixture.extractall(destination)
               print(f"Verified {name}: {expected}")
-      - name: Prepare trusted Windows redistributable
-        if: matrix.rid == 'win-x64'
+      - name: Prepare trusted Windows redistributables
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $package = Join-Path $env:USERPROFILE ".nuget/packages/maxrev.gdal.windowsruntime.minimal/$env:GDAL_VERSION"
@@ -99,6 +104,14 @@ jobs:
           "LIBFERRY_TEST_REDIST_ROOT=$redist" >> $env:GITHUB_ENV
           $native = Join-Path $package 'runtimes/win-x64/native'
           "GDAL_NATIVE=$native" >> $env:GITHUB_ENV
+          if ($env:LIBFERRY_TEST_RID -eq 'win-arm64') {
+            # Leave out the OneCore and debug copies.
+            $runtime = Get-ChildItem (Join-Path $vs 'VC/Redist/MSVC') -Filter msvcp140.dll -Recurse |
+              Where-Object { $_.FullName -match '\\MSVC\\[^\\]+\\arm64\\Microsoft\.VC\d+\.CRT\\' } |
+              Select-Object -First 1
+            if (-not $runtime) { throw 'Missing Visual C++ ARM64 redistributable' }
+            "LIBFERRY_TEST_ARM64_REDIST_ROOT=$($runtime.DirectoryName)" >> $env:GITHUB_ENV
+          }
       - name: Tests (including required real GDAL fixtures)
         run: cargo test --workspace --locked -- --nocapture
       - name: Load real bundled GDAL on Windows
@@ -136,5 +149,5 @@ jobs:
           }
           if ($failed) { exit 1 }
       - name: Load real bundled GDAL on Unix
-        if: matrix.rid != 'win-x64'
+        if: runner.os != 'Windows'
         run: python3 scripts/test-load-gdal-unix.py

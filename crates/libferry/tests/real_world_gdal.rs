@@ -22,9 +22,14 @@ fn cached_gdal_closures_for_all_rids() {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let version = gdal_version();
-    let requested = std::env::var("LIBFERRY_TEST_RID")
-        .ok()
-        .map(|rid| rid.parse::<Target>().unwrap());
+    let requested =
+        std::env::var("LIBFERRY_TEST_RID")
+            .ok()
+            .map(|rid| match rid.parse::<Target>().unwrap() {
+                // GDAL has no win-arm64 package. Any host can bundle the x64 one.
+                Target::WinArm64 => Target::WinX64,
+                target => target,
+            });
     for (rid, package, entry) in [
         ("linux-x64", "linuxruntime.minimal.x64", "libgdal.so.39"),
         ("linux-arm64", "linuxruntime.minimal.arm64", "libgdal.so.39"),
@@ -235,4 +240,71 @@ fn cached_signed_pe_is_copied_unchanged_or_requires_consent() {
     println!(
         "signed cached vcruntime140.dll: unchanged copy, refusal, explicit in-place consent all verified"
     );
+}
+
+/// Microsoft ships these DLLs as signed ARM64X images. `msvcp140.dll` imports
+/// `vcruntime140.dll`.
+#[test]
+fn arm64_vc_runtime_is_copied_unchanged_and_never_edited() {
+    let target = Target::WinArm64;
+    let requested = std::env::var("LIBFERRY_TEST_RID").ok();
+    if requested.is_some_and(|rid| rid != target.to_string()) {
+        return;
+    }
+    let Some(redist) = std::env::var_os("LIBFERRY_TEST_ARM64_REDIST_ROOT") else {
+        skip("ARM64 VC runtime: LIBFERRY_TEST_ARM64_REDIST_ROOT is not set");
+        return;
+    };
+    let redist = PathBuf::from(redist).canonicalize().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut config = Config::merge(
+        &Preset::flat().unwrap(),
+        None,
+        ConfigPatch {
+            target: Some(target),
+            output: Some(root.join("bundle")),
+            redist_roots: Some(vec![redist.clone()]),
+            seeds: Some(vec![Seed {
+                path: redist.join("msvcp140.dll"),
+                role: None,
+                destination: None,
+            }]),
+            ..Default::default()
+        },
+        &root,
+    )
+    .unwrap();
+    config.rename.mode = RenameMode::Suffix;
+    config.rename.suffix = Some("-test".into());
+    let bundle = plan(&config).unwrap();
+    assert_eq!(bundle.files.len(), 2);
+    apply(&bundle).unwrap();
+    assert!(check(&config).unwrap().success());
+    for file in &bundle.files {
+        assert_eq!(
+            std::fs::read(&file.source).unwrap(),
+            std::fs::read(config.output.join(&file.destination)).unwrap()
+        );
+    }
+    let runtime = config.output.join("msvcp140.dll");
+    if cfg!(all(windows, target_arch = "aarch64")) {
+        let result = std::process::Command::new("python")
+            .arg("-c")
+            .arg("import ctypes,sys; ctypes.WinDLL(sys.argv[1],winmode=0x1100)")
+            .arg(&runtime)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(result.success());
+    } else {
+        eprintln!("NOT LOADED: this host cannot load win-arm64 DLLs");
+    }
+    // Even with consent to drop the signature, the file must not be edited.
+    config.output = root.join("edited");
+    config.allow_pe_signature_loss = true;
+    config.seeds[0].destination = Some("renamed.dll".into());
+    let error = plan(&config).unwrap_err().to_string();
+    assert!(error.contains("ARM64X"), "{error}");
+    println!("ARM64 VC runtime: ARM64X files copied unchanged, edit refused");
 }

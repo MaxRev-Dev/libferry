@@ -44,3 +44,11 @@ plugin_dir = "natives/win-x64"
 data_dir = "natives/win-x64"
 [targets.win-x64.policy]
 ids = ["windows"]
+
+[targets.win-arm64.layout]
+library_dir = "natives/win-arm64"
+executable_dir = "natives/win-arm64"
+plugin_dir = "natives/win-arm64"
+data_dir = "natives/win-arm64"
+[targets.win-arm64.policy]
+ids = ["windows"]

@@ -38,7 +38,7 @@ libferry check --target RID --output DIR
 
 | Flag | Commands | Meaning |
 |---|---|---|
-| `--target RID` | plan, check | `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` or `win-x64`. Required here or in the config file |
+| `--target RID` | plan, check | `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` or `win-arm64`. Required here or in the config file |
 | `--output DIR` | plan, check | Bundle folder: new for plan, existing for check. Required here or in the config file |
 | `--preset NAME_OR_PATH` | plan, check | `flat` (default), `nuget`, `jni`, `macos-app`, `appdir`, or a preset file |
 | `--config FILE` | plan, check | [Config file](configuration.md) |
@@ -83,7 +83,8 @@ renaming, except with the `jni` preset.
 ## Another target
 
 This works on any supported system. `SDK` is a folder of Windows DLLs you trust,
-and `VC_REDIST` a folder of x64 Visual C++ redistributable DLLs.
+and `VC_REDIST` a folder of x64 Visual C++ redistributable DLLs. For `win-arm64`,
+use Arm64 files in both.
 
 ```sh
 libferry plan --target win-x64 --seed "$SDK/foo.dll" \

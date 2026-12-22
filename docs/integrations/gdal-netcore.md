@@ -6,8 +6,8 @@
 ## Trial status (2026-12-22)
 
 The input was fresh GDAL 3.13.4 build output, taken before gdal.netcore's own
-rename step, with the suffix `-maxrev`. `plan`, `apply` and `check` pass on all
-five targets.
+rename step, with the suffix `-maxrev`. `plan`, `apply` and `check` pass on the
+five targets below.
 
 | Target | Result |
 |---|---|

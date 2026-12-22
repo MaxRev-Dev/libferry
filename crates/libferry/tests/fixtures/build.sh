@@ -46,24 +46,26 @@ build_macho() {
 }
 
 build_pe() {
-    local out="$fixtures/binaries/win-x64"
+    local rid=$1 target=$2
+    local out="$fixtures/binaries/$rid"
     mkdir -p "$out"
-    zig cc -target x86_64-windows-gnu -Os -s -shared -DBUILD_C "$src" \
+    zig cc -target "$target" -Os -s -shared -DBUILD_C "$src" \
         -o "$out/c-dependency.dll"
-    zig cc -target x86_64-windows-gnu -Os -s -shared -DBUILD_B "$src" \
+    zig cc -target "$target" -Os -s -shared -DBUILD_B "$src" \
         "$out/c-dependency.dll" -o "$out/b-dependency.dll"
-    zig cc -target x86_64-windows-gnu -Os -s -shared -DBUILD_A "$src" \
+    zig cc -target "$target" -Os -s -shared -DBUILD_A "$src" \
         "$out/b-dependency.dll" -o "$out/a.dll"
-    zig cc -target x86_64-windows-gnu -Os -s "$src" "$out/a.dll" -o "$out/fixture.exe"
+    zig cc -target "$target" -Os -s "$src" "$out/a.dll" -o "$out/fixture.exe"
     # Zig emits an import archive alongside these DLLs. Only the runtime
     # binaries are test inputs.
     rm -f "$out/chain.lib"
 }
 
 build_forwarder() {
-    local out="$fixtures/binaries/win-forwarder"
+    local name=$1 target=$2
+    local out="$fixtures/binaries/$name"
     mkdir -p "$out"
-    zig cc -target x86_64-windows-gnu -Os -s -shared \
+    zig cc -target "$target" -Os -s -shared \
         "$fixtures/forward.c" "$fixtures/forward.def" -o "$out/b-dependency.dll"
     rm -f "$out/forward.lib"
 }
@@ -89,8 +91,10 @@ build_elf linux-x64 x86_64-linux-gnu.2.35
 build_elf linux-arm64 aarch64-linux-gnu.2.35
 build_macho osx-x64 x86_64-macos
 build_macho osx-arm64 aarch64-macos
-build_pe
-build_forwarder
+build_pe win-x64 x86_64-windows-gnu
+build_pe win-arm64 aarch64-windows-gnu
+build_forwarder win-forwarder x86_64-windows-gnu
+build_forwarder win-arm64-forwarder aarch64-windows-gnu
 build_reexport
 
 mkdir -p binaries/osx-fat

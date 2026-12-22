@@ -70,6 +70,17 @@ Windows N editions need the
 [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-10-11-n-february-2023-2aaf89b8-f9d3-4322-98d0-612c9bea9c01)
 for it.
 
+## windows (schema 1; Windows 10+ arm64)
+
+[`windows-arm64.toml`](../crates/libferry/data/policies/windows-arm64.toml) comes
+from the same delvewheel file as the x64 rules, but from its `ignore_names_arm64`
+list: the Arm64 DLL and DRV files in System32 of Windows 10 and 11. The hard rules
+and the kept Visual C++ patterns are the x64 ones, except that `difxapi.dll` is
+left out because the Arm64 list does not have it. Every other name in the list is
+a soft rule, 2735 in total. This includes the seven Windows files named above whose
+names match the Visual C++ patterns; here the upstream list has all of them. The
+policy ID is `windows` for both; the target selects the data.
+
 ## macos (schema 1)
 
 Derived from delocate 0.13.0, revision
@@ -117,6 +128,7 @@ desktop distributions, not as a generic Linux dependency availability guarantee.
    expand a policy to cover dependencies that merely exist on the host.
 4. Increment `POLICY_DATA_VERSION` in `crates/libferry/src/model.rs` whenever
    policy data changes, so saved plans are rejected with a replanning instruction.
+   Data for a new target does not count, because no saved plan can use it.
 5. Run the focused contract, format, preset, and optional real-package
    tests, then the native CI matrix. Regenerate saved plans if policy
    decisions change.

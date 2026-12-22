@@ -15,7 +15,20 @@ pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
     }
     let binary = pe::Binary::parse(path)
         .ok_or_else(|| binary_error(path, target, "cannot parse PE binary"))?;
-    if binary.header().machine() != pe::headers::MachineType::AMD64
+    let machine = binary.header().machine();
+    // ARM64EC images use the x64 machine type but do not run on x64 Windows.
+    if machine == pe::headers::MachineType::AMD64 && crate::pe_edit::is_hybrid(&binary) {
+        return Err(binary_error(
+            path,
+            target,
+            "ARM64EC PE images are unsupported",
+        ));
+    }
+    let expected = match target.architecture() {
+        Architecture::X64 => pe::headers::MachineType::AMD64,
+        Architecture::Arm64 => pe::headers::MachineType::ARM64,
+    };
+    if machine != expected
         || binary.optional_header().magic() != 0x20b
         || !binary
             .header()
@@ -119,7 +132,7 @@ pub(super) fn inspect_pe(
     };
     Ok(BinaryMetadata {
         format: BinaryFormat::Pe,
-        architecture: Architecture::X64,
+        architecture: target.architecture(),
         abi: Abi::Windows,
         role: if binary
             .header()

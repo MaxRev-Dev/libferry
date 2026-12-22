@@ -6,7 +6,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use libferry::config::{ConfigPatch, Preset, RenameMode, RenamePatch, Seed};
-use libferry::model::{Diagnostic, Severity};
+use libferry::model::{BinaryFormat, Diagnostic, Severity};
 use libferry::{Config, Error, Plan, Result, Target, apply, check, plan};
 
 #[derive(Parser)]
@@ -89,7 +89,7 @@ impl From<CliRenameMode> for RenameMode {
 
 #[derive(Args)]
 struct Settings {
-    /// Required target RID (CLI or config): linux-x64, linux-arm64, osx-x64, osx-arm64, win-x64.
+    /// Required target RID (CLI or config): linux-x64, linux-arm64, osx-x64, osx-arm64, win-x64, win-arm64.
     #[arg(long)]
     target: Option<Target>,
     /// Bundle directory (new for plan, existing for check; required via CLI or config).
@@ -236,7 +236,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 .files
                 .iter()
                 .filter(|f| f.kind == libferry::model::FileKind::Native);
-            if plan.target == Target::WinX64 {
+            if plan.target.format() == BinaryFormat::Pe {
                 use libferry::model::PeEditBackend::*;
                 let count = |method| {
                     native

@@ -4,6 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `win-arm64` as a target and as a system to run libferry on. ARM64X
+  files are copied but not edited.
+
+### Fixed
+
+- `win-x64` refuses ARM64EC files, which do not run on x64 Windows.
+- Windows files with an unreadable load configuration are copied but no longer
+  edited, because libferry cannot tell whether they are ARM64EC or ARM64X files.
+
 ## [0.1.0] - 2026-12-22
 
 First release.

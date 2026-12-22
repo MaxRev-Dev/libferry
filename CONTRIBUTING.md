@@ -26,7 +26,8 @@ cargo install --locked --path crates/libferry-cli
 The LIEF 1.0.0 build downloads a precompiled static library.
 `LIEF_RUST_PRECOMPILED` may point to a compatible local copy instead. The
 resulting command-line tool is not fully static. Linking LIEF uses a lot of
-memory; use `-j1` or `-j2` if the build runs out.
+memory; use `-j1` or `-j2` if the build runs out. Building on Windows ARM also
+needs `clang` and `clang-cl`, for the cryptography dependencies.
 
 ## Tests
 
@@ -37,7 +38,7 @@ cargo test --workspace --locked -- --nocapture
 cargo build --workspace --locked
 ```
 
-CI runs on native machines for all five targets.
+CI runs on native machines for all six targets.
 
 ### Docker
 
@@ -72,9 +73,13 @@ skipped, and `--nocapture` shows which.
 - The Windows package lacks `vcomp140.dll`. Set `LIBFERRY_TEST_REDIST_ROOT` to a
   trusted x64 Visual C++ redistributable folder (mount it read-only in Docker).
   Without it, the test only checks that the missing import is refused.
+- GDAL has no `win-arm64` package. That CI job bundles the x64 package and
+  Microsoft's Arm64 Visual C++ runtime instead. To test the runtime yourself, set
+  `LIBFERRY_TEST_ARM64_REDIST_ROOT` to a folder with its DLLs.
 - CI downloads and verifies the packages, sets `LIBFERRY_TEST_RID` to its target,
-  and sets `LIBFERRY_REQUIRE_REAL=1` so missing fixtures fail. Windows CI also
-  loads the bundled GDAL DLL, and Linux and macOS CI load the bundled libraries.
+  and sets `LIBFERRY_REQUIRE_REAL=1` so missing fixtures fail. The `win-x64` job
+  also loads the bundled GDAL DLL, and Linux and macOS CI load the bundled
+  libraries. Both Windows jobs fail if they cannot load the small test DLLs.
 
 ### Comparing with a package
 

@@ -624,6 +624,25 @@ fn relocate_export(
     Ok(())
 }
 
+/// ARM64EC and ARM64X images hold code for two architectures. Their load
+/// configuration points to extra metadata (CHPE); in other 64-bit images the
+/// field is zero or absent.
+pub(crate) fn is_hybrid(binary: &pe::Binary) -> bool {
+    binary
+        .load_configuration()
+        .and_then(|config| config.chpe_metadata_pointer())
+        .is_some_and(|pointer| pointer != 0)
+}
+
+/// Whether the image names a load configuration that cannot be read, so that
+/// [`is_hybrid`] cannot tell what the file is.
+fn has_unreadable_load_configuration(binary: &pe::Binary) -> bool {
+    binary
+        .data_directory_by_type(Type::LOAD_CONFIG_TABLE)
+        .is_some_and(|dir| dir.rva() != 0)
+        && binary.load_configuration().is_none()
+}
+
 pub(crate) fn has_certificate(binary: &pe::Binary) -> bool {
     binary
         .cert_dir()
@@ -641,6 +660,18 @@ fn validate_edits(path: &Path, binary: &pe::Binary, edits: &Edits) -> Result<()>
     let identity = binary.export().map(|e| e.name());
     if edits.imports.is_empty() && edits.self_identity.is_none() && !edits.remove_pe_signature {
         return Ok(());
+    }
+    // The loader patches headers and tables of an ARM64X image for x64
+    // processes. Those patches would not follow an edit.
+    if is_hybrid(binary) {
+        return Err(Error::new(
+            "editing ARM64X PE images is unsupported; keep the names of this file and its dependencies",
+        ));
+    }
+    if has_unreadable_load_configuration(binary) {
+        return Err(Error::new(
+            "editing PE images with an unreadable load configuration is unsupported",
+        ));
     }
     if signed != edits.remove_pe_signature {
         return Err(Error::new(format!(

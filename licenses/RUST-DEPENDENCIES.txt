@@ -1,5 +1,5 @@
 Rust dependency licenses and source locations
-Locked normal dependency graph, union of the five native release targets.
+Locked normal dependency graph, union of the six native release targets.
 Includes a conservative set of normal dependencies (including proc macros).
 Crate source archives include the original licensing notices. Identical license
 texts are deduplicated below; all references are numbered.
@@ -1572,6 +1572,11 @@ windows-sys 0.48.0 — MIT OR Apache-2.0
   Authors: Microsoft
   license-apache-2.0: text 224, license-mit: text 225
 
+windows-sys 0.52.0 — MIT OR Apache-2.0
+  Source: https://crates.io/api/v1/crates/windows-sys/0.52.0/download
+  Authors: Microsoft
+  license-apache-2.0: text 224, license-mit: text 225
+
 windows-sys 0.59.0 — MIT OR Apache-2.0
   Source: https://crates.io/api/v1/crates/windows-sys/0.59.0/download
   Authors: Microsoft
@@ -1588,6 +1593,16 @@ windows-targets 0.48.5 — MIT OR Apache-2.0
 
 windows-targets 0.52.6 — MIT OR Apache-2.0
   Source: https://crates.io/api/v1/crates/windows-targets/0.52.6/download
+  Authors: Microsoft
+  license-apache-2.0: text 224, license-mit: text 225
+
+windows_aarch64_msvc 0.48.5 — MIT OR Apache-2.0
+  Source: https://crates.io/api/v1/crates/windows_aarch64_msvc/0.48.5/download
+  Authors: Microsoft
+  license-apache-2.0: text 224, license-mit: text 225
+
+windows_aarch64_msvc 0.52.6 — MIT OR Apache-2.0
+  Source: https://crates.io/api/v1/crates/windows_aarch64_msvc/0.52.6/download
   Authors: Microsoft
   license-apache-2.0: text 224, license-mit: text 225
 
