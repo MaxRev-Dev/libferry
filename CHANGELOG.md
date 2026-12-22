@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
+First release.
+
 ### Added
 
 - Rust library and `libferry` command-line tool with `plan`, `apply` and `check`.
@@ -22,3 +26,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   symbols.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
+
+[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MaxRev-Dev/libferry/releases/tag/v0.1.0

@@ -99,4 +99,4 @@ not replace `libferry check`.
 4. Review the draft, then publish it.
 
 Starting `release.yml` by hand only builds the archives. It copies
-`docs/policies.md` into them, so keep that path. No release has been published.
+`docs/policies.md` into them, so keep that path.
