@@ -1,10 +1,10 @@
 //! `omit_executable_search_path`: programs without a RUNPATH or LC_RPATH.
 
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Extra, ExtraKind, MachoIdentityStyle, Preset, Seed};
-use libferry::model::{BinaryFormat, BinaryMetadata, CheckReport, FileRole, SignatureState};
-use libferry::sign::AppleSigner;
-use libferry::{Config, EditingBackend, Plan, SigningBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, Extra, ExtraKind, MachoIdentityStyle, Preset, Seed};
+use crate::model::{BinaryFormat, BinaryMetadata, CheckReport, FileRole, SignatureState};
+use crate::sign::AppleSigner;
+use crate::{Config, EditingBackend, Plan, SigningBackend, Target, apply, check, plan};
 use lief::{
     elf::{
         self,
@@ -476,7 +476,7 @@ fn macho_programs_may_not_refer_to_libraries_through_a_parent_folder() {
 
     let mut ws = ws.omit();
     ws.config.output = ws.root.join("refused");
-    let error = libferry::plan(&ws.config).unwrap_err();
+    let error = crate::plan(&ws.config).unwrap_err();
     assert!(error.0.message.contains(PARENT_REFERENCE), "{error}");
     assert_eq!(error.0.binary, Some(ws.program()));
     assert_eq!(error.0.dependency.as_deref(), Some(fixed));

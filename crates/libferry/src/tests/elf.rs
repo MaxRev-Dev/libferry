@@ -4,10 +4,10 @@ use std::{
     process::Command,
 };
 
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, PathMapping, Preset, Seed};
-use libferry::model::{DependencyResolution, Edits};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, PathMapping, Preset, Seed};
+use crate::model::{DependencyResolution, Edits};
+use crate::{Config, EditingBackend, Target, apply, check, plan};
 use lief::elf::{
     self,
     dynamic::{Entries, Rpath, RunPath, Tag},
@@ -104,7 +104,7 @@ fn set_paths(path: &Path, inherited: bool, paths: &str) {
 
 #[test]
 fn elf_soname_distinguishes_interpreted_library_from_pie() {
-    use libferry::model::FileRole;
+    use crate::model::FileRole;
     use lief::elf::dynamic::SharedObject;
     let ws = Workspace::new(Target::LinuxArm64, "fixture");
     let path = ws.input("fixture");
@@ -189,7 +189,7 @@ fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
             .filter(|w| w.message.contains("empty ELF search path entry"))
             .collect();
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].severity, libferry::model::Severity::Warning);
+        assert_eq!(warnings[0].severity, crate::model::Severity::Warning);
         assert_eq!(warnings[0].binary, Some(ws.input("liba.so")));
 
         apply(&p).unwrap();
@@ -408,10 +408,10 @@ fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_so
     unsupported.files[0]
         .edits
         .imports
-        .push(libferry::model::ImportRename {
+        .push(crate::model::ImportRename {
             old_name: "does-not-exist.so".into(),
             new_name: "new.so".into(),
-            kind: libferry::model::ImportKind::Normal,
+            kind: crate::model::ImportKind::Normal,
         });
     let error = apply(&unsupported).unwrap_err().to_string();
     assert!(error.contains("binary: liba.so"), "{error}");
@@ -601,7 +601,7 @@ fn glibc_policy_is_architecture_aware_within_reviewed_floor() {
 
 #[test]
 fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
-    use libferry::config::RenameMode;
+    use crate::config::RenameMode;
     let mut ws = Workspace::new(Target::LinuxArm64, "fixture");
     ws.config.rename.mode = RenameMode::Suffix;
     ws.config.rename.suffix = Some("-test".into());
@@ -624,7 +624,7 @@ fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
             .permissions();
         assert!(!permissions.readonly());
         #[cfg(unix)]
-        if file.role == libferry::model::FileRole::Executable {
+        if file.role == crate::model::FileRole::Executable {
             use std::os::unix::fs::PermissionsExt;
             assert_ne!(permissions.mode() & 0o100, 0);
         }
@@ -692,7 +692,7 @@ fn elf_musl_detection_does_not_reject_unrelated_names() {
 
 #[test]
 fn data_directory_expands_and_checks_nested_files() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir_all(data.join("nested")).unwrap();
@@ -736,7 +736,7 @@ fn data_directory_expands_and_checks_nested_files() {
 
 #[test]
 fn data_directory_rejects_collisions_and_unsafe_names() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir(&data).unwrap();
@@ -768,7 +768,7 @@ fn data_directory_rejects_collisions_and_unsafe_names() {
 #[cfg(unix)]
 #[test]
 fn data_directory_rejects_symlinks_with_path() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir(&data).unwrap();

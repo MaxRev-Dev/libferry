@@ -1,7 +1,7 @@
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
-use libferry::model::SignatureState;
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
+use crate::model::SignatureState;
+use crate::{Config, EditingBackend, Target, apply, check, plan};
 use std::{fs, path::Path};
 
 #[test]
@@ -76,7 +76,7 @@ fn wrong_thin_architecture_is_rejected() {
 
 #[test]
 fn loader_chain_paths_executable_context_and_optional_weak_edges() {
-    use libferry::config::MachoIdentityStyle;
+    use crate::config::MachoIdentityStyle;
     use lief::macho::{
         self,
         commands::{Command, Commands, LoadCommandTypes, RPath},
@@ -165,7 +165,7 @@ fn loader_chain_paths_executable_context_and_optional_weak_edges() {
     // signature warning; its weak edge remains a distinct planned warning.
     assert!(bundle.warnings.iter().any(|warning| {
         warning.dependency.as_deref() == Some("@loader_path/absent.dylib")
-            && warning.severity == libferry::model::Severity::Warning
+            && warning.severity == crate::model::Severity::Warning
     }));
     apply(&bundle).unwrap();
     let report = check(&config).unwrap();
@@ -279,7 +279,7 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
             .signature,
         SignatureState::Invalid
     );
-    use libferry::{SigningBackend, sign::AppleSigner};
+    use crate::{SigningBackend, sign::AppleSigner};
     let reason = AppleSigner.verify(&source).unwrap_err().0.message;
     let invalid_report = check(&config).unwrap();
     assert!(
@@ -294,7 +294,7 @@ fn invalid_signature_is_resigned_even_when_no_binary_edits_are_needed() {
     assert_eq!(bundle.files[0].edits, Default::default());
     assert!(bundle.files[0].sign);
     assert!(bundle.warnings.iter().any(|warning| {
-        warning.severity == libferry::model::Severity::Warning
+        warning.severity == crate::model::Severity::Warning
             && warning.binary.as_ref() == Some(&source)
             && warning.target == Some(Target::OsxArm64)
             && warning.message.contains("invalid Mach-O signature")
@@ -345,7 +345,7 @@ fn published_bundle_root_and_file_are_readable() {
 
 #[test]
 fn rewritten_macho_without_signature_room_is_rejected() {
-    use libferry::model::Edits;
+    use crate::model::Edits;
     use lief::generic::Section;
     use lief::macho::commands::{Command, Commands, LoadCommandTypes};
     let temp = tempfile::tempdir().unwrap();
@@ -392,7 +392,7 @@ fn rewritten_macho_without_signature_room_is_rejected() {
 
 #[test]
 fn replacing_non_adhoc_signature_requires_consent() {
-    use libferry::sign::{AppleSigner, SigningBackend};
+    use crate::sign::{AppleSigner, SigningBackend};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let input = root.join("input");
@@ -454,7 +454,7 @@ fn replacing_non_adhoc_signature_requires_consent() {
     );
     bundle.config.allow_macho_signature_loss = false;
     let saved = serde_json::to_string(&bundle).unwrap();
-    let loaded: libferry::model::Plan = serde_json::from_str(&saved).unwrap();
+    let loaded: crate::model::Plan = serde_json::from_str(&saved).unwrap();
     assert!(
         loaded
             .validate()
@@ -546,7 +546,7 @@ fn rewriting_preserves_indirect_symbol_targets() {
 
 #[test]
 fn indirect_symbol_target_missing_after_rewrite_is_rejected() {
-    use libferry::model::Edits;
+    use crate::model::Edits;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/binaries/osx-reexport/libreexport.dylib");
     for target in [Target::OsxArm64, Target::OsxX64] {
@@ -580,7 +580,7 @@ fn indirect_symbol_target_missing_after_rewrite_is_rejected() {
 #[cfg(unix)]
 #[test]
 fn macho_paths_use_the_real_directory_of_symlinked_files() {
-    use libferry::model::Edits;
+    use crate::model::Edits;
     use std::os::unix::fs::symlink;
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/osx-arm64");
     let temp = tempfile::tempdir().unwrap();

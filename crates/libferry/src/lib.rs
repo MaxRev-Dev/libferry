@@ -73,6 +73,8 @@ mod check;
 mod pe_edit;
 mod plan;
 mod resolve;
+#[cfg(test)]
+mod tests;
 
 pub mod backend;
 pub mod config;

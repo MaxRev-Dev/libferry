@@ -1,7 +1,7 @@
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Extra, ExtraKind, Preset, RenameMode, Seed};
-use libferry::model::{FileKind, FileRole, SignatureState};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, Extra, ExtraKind, Preset, RenameMode, Seed};
+use crate::model::{FileKind, FileRole, SignatureState};
+use crate::{Config, EditingBackend, Target, apply, check, plan};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -371,7 +371,7 @@ fn split_macho_loader_relative_plugin_and_explicit_data() {
     fs::write(input.join("Info.plist"), b"<plist/>").unwrap();
     let target = Target::OsxArm64;
     let mut config = config(&builtin("macos-app"), &root, target, "libc-fixture.1.dylib");
-    config.layout.macho_identity_style = libferry::config::MachoIdentityStyle::LoaderRelative;
+    config.layout.macho_identity_style = crate::config::MachoIdentityStyle::LoaderRelative;
     config.extras = vec![
         Extra {
             source: fixture(target).join("liba.dylib"),
@@ -407,7 +407,7 @@ fn split_macho_loader_relative_plugin_and_explicit_data() {
 
 #[test]
 fn appimage_overlay_and_override_apply_to_plan_and_check() {
-    use libferry::model::DependencyResolution;
+    use crate::model::DependencyResolution;
     use lief::elf;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
@@ -463,9 +463,9 @@ fn check_rejects_out_of_bundle_lookup_and_symlink_members() {
 
 #[test]
 fn check_accepts_equivalent_lookup_paths_without_allowing_escapes() {
-    use libferry::config::MachoIdentityStyle;
-    use libferry::model::Edits;
-    use libferry::{SigningBackend, sign::AppleSigner};
+    use crate::config::MachoIdentityStyle;
+    use crate::model::Edits;
+    use crate::{SigningBackend, sign::AppleSigner};
     for (target, token) in [
         (Target::OsxArm64, "@loader_path"),
         (Target::LinuxX64, "$ORIGIN"),

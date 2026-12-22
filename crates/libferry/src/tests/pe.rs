@@ -1,7 +1,7 @@
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
-use libferry::model::{Architecture, PeEditBackend};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
+use crate::model::{Architecture, PeEditBackend};
+use crate::{Config, EditingBackend, Target, apply, check, plan};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -276,7 +276,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols_for(target: Tar
     let delayed = before
         .imports
         .iter()
-        .find(|i| i.kind == libferry::model::ImportKind::Delay)
+        .find(|i| i.kind == crate::model::ImportKind::Delay)
         .unwrap();
     assert_eq!(delayed.name, "b-dependency.dll");
     assert_eq!(delayed.symbols, ["fixture_b"]);
@@ -290,7 +290,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols_for(target: Tar
     let renamed = output
         .imports
         .iter()
-        .find(|i| i.kind == libferry::model::ImportKind::Delay)
+        .find(|i| i.kind == crate::model::ImportKind::Delay)
         .unwrap();
     assert_eq!(renamed.name, "b-dependency-test.dll");
     assert_eq!(renamed.symbols, delayed.symbols);
@@ -321,7 +321,7 @@ fn delay_imports_are_required_and_fitting_edits_preserve_symbols_for(target: Tar
     let after = output
         .imports
         .iter()
-        .find(|i| i.kind == libferry::model::ImportKind::Delay)
+        .find(|i| i.kind == crate::model::ImportKind::Delay)
         .unwrap();
     assert_eq!(after.name, "b.dll");
     assert_eq!(after.symbols, delayed.symbols);
@@ -337,7 +337,7 @@ fn vc_runtime_is_resolved_from_explicit_redist_and_kept() {
 }
 
 fn vc_runtime_is_resolved_from_explicit_redist_and_kept_for(target: Target) {
-    use libferry::model::{Edits, ImportKind, ImportRename};
+    use crate::model::{Edits, ImportKind, ImportRename};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let mut config = setup(&root, target);
@@ -461,10 +461,10 @@ fn rva_offset(bytes: &[u8], rva: u32) -> usize {
 fn assert_only_long_name_edits(
     source: &Path,
     output: &Path,
-    edits: &libferry::model::Edits,
+    edits: &crate::model::Edits,
     path: PeEditBackend,
 ) {
-    use libferry::model::ImportKind;
+    use crate::model::ImportKind;
     let before = fs::read(source).unwrap();
     let after = fs::read(output).unwrap();
     let (pe, opt, table, count) = header_offsets(&before);
@@ -811,7 +811,7 @@ fn forwarders_follow_renamed_dlls_in_place_and_in_new_storage_for(target: Target
         let old_output = config.output.join(forwarder);
         fs::copy(&source, &old_output).unwrap();
         if suffix.is_some() {
-            use libferry::model::Edits;
+            use crate::model::Edits;
             LiefBackend
                 .edit(
                     &old_output,
@@ -866,7 +866,7 @@ fn existing_pe_export_name_mismatch_does_not_require_an_edit() {
 
 #[test]
 fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
-    use libferry::model::{Edits, ImportKind, ImportRename};
+    use crate::model::{Edits, ImportKind, ImportRename};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let config = setup(&root, Target::WinX64);
@@ -1028,7 +1028,7 @@ fn a_load_configuration_without_hybrid_metadata_can_be_edited() {
 
 /// Makes `b-dependency.dll` import `name` instead of `c-dependency.dll`.
 fn with_dependency(root: &Path, target: Target, name: &str) {
-    use libferry::model::{Edits, ImportKind, ImportRename};
+    use crate::model::{Edits, ImportKind, ImportRename};
     let old = "c-dependency.dll";
     LiefBackend
         .edit(

@@ -1,7 +1,7 @@
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
-use libferry::model::{PeEditBackend, SignatureState};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::LiefBackend;
+use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
+use crate::model::{PeEditBackend, SignatureState};
+use crate::{Config, EditingBackend, Target, apply, check, plan};
 use std::path::PathBuf;
 
 fn gdal_version() -> String {
