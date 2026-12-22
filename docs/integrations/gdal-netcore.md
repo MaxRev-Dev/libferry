@@ -81,6 +81,11 @@ The seed file names must match what your build produces; the wrapper names above
 are those in the published packages. Add tools such as `gdalinfo` as further
 seeds.
 
+`libmariadb.so.3` and `libgomp.so.1` come from the build image, not from these
+folders, so `plan` stops with "required dependency not found". Put links to just
+these two files in a folder and add it as the last search root. Do not add the
+whole system library folder.
+
 ```sh
 libferry plan --preset nuget --config gdal-netcore.toml \
   --output "$WORK/linux" --plan-file "$WORK/linux.json"
@@ -95,6 +100,10 @@ Differences to watch:
   `$ORIGIN:$ORIGIN/runtimes/<rid>/native` and tools have none. libferry writes
   `$ORIGIN` for a flat folder, tools included, and this is not configurable. The
   .NET layouts tried on `linux-arm64` did not need the second entry.
+- **Tools in their own folder.** The tools then get a RUNPATH that leads to the
+  library folder, such as `$ORIGIN/../../runtimes/<rid>/native`. A package that
+  copies the tools into the application folder must remove it, because it would
+  point outside the application. See [limits](../limits.md#linux-elf).
 - **System libraries.** The two projects keep separate lists. For example,
   gdal.netcore treats `libcrypt` as a system library and libferry's `linux-gnu`
   policy does not. Compare the plan with the current package, and use

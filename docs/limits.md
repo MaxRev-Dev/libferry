@@ -39,6 +39,12 @@
   found through one.
 - An empty entry in a stored search path, often left by a trailing colon, means
   the current directory. `plan` ignores it with a warning, and `apply` removes it.
+- When programs and libraries are in different folders, a program gets a search path
+  such as `$ORIGIN/../lib`. Keep the bundle's folders together. If you copy the
+  program elsewhere on its own, the path can point outside your application, and the
+  program may load a library that someone else put there. If you must move it, remove
+  its RUNPATH first, for example with `patchelf --remove-rpath`, and provide the
+  libraries another way.
 - Long new names or search paths can make `apply` refuse an edit with
   `invalid PT_LOAD layout`, mostly on `linux-arm64`. The edited file would not load
   on systems with large memory pages. Use a shorter suffix.
