@@ -74,7 +74,8 @@ kind = "data"
 destination = "runtimes/linux-arm64/native/resources/data.db"
 ```
 
-Pass the same extras to `check`, or it reports the files as unexpected:
+Pass the same extras to `check`, or it reports the files as unexpected. `source`
+is required there too, but `check` does not read it:
 
 ```sh
 libferry plan --target linux-arm64 --preset nuget --config "$WORK/extras.toml" \

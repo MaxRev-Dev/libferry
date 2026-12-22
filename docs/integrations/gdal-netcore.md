@@ -13,7 +13,9 @@ explains the choices behind that config, for projects with a similar layout.
 
 ## Config
 
-This is the Linux version, with placeholder paths and fewer seeds:
+This is the Linux version, with placeholder paths, fewer seeds and fewer search
+folders. It also sets `omit_executable_search_path`, which gdal.netcore does not use
+yet; see [below](#tools-without-a-search-path).
 
 ```toml
 schema_version = 1
@@ -74,9 +76,8 @@ The .NET build copies the tools into the application folder. A search path such 
 where someone else could plant a library. The tools therefore ship without one,
 and gdal.netcore sets the library path when it starts them.
 
-The config above does this with `omit_executable_search_path`, which needs libferry
-v0.3.0. With an older pinned release, gdal.netcore's script removes the path itself
-after `check`. See
+gdal.netcore pins libferry v0.1.0, so its script removes the path itself after
+`check`. From v0.3.0, `omit_executable_search_path = true` does this instead. See
 [programs without a search path](../cli.md#programs-without-a-search-path).
 
 ## Windows
