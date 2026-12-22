@@ -405,8 +405,9 @@ pub struct Config {
     /// Leave executables without a library search path: no `DT_RUNPATH` or `DT_RPATH` on
     /// Linux and no `LC_RPATH` on macOS, not even one from the input. Whoever starts them
     /// must then supply [`Layout::library_dir`]. Libraries keep their search path. No effect
-    /// on Windows, whose files have none.
-    #[serde(default)]
+    /// on Windows, whose files have none. Saved only when set, so that older versions can
+    /// read plans that do not use it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub omit_executable_search_path: bool,
     /// Extra plugins and data.
     pub extras: Vec<Extra>,

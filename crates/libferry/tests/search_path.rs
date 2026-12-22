@@ -480,17 +480,18 @@ fn apply_refuses_a_plan_that_keeps_a_search_path_against_the_option() {
 }
 
 #[test]
-fn plans_saved_before_the_option_keep_the_default() {
+fn only_plans_that_use_the_option_mention_it() {
+    const FIELD: &str = "omit_executable_search_path";
     let ws = Workspace::for_target(Target::LinuxArm64);
     let json = plan(&ws.config).unwrap().to_json().unwrap();
-    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let removed = value["config"]
-        .as_object_mut()
-        .unwrap()
-        .remove("omit_executable_search_path");
-    assert_eq!(removed, Some(false.into()));
-    let plan = Plan::from_json(&value.to_string()).unwrap();
-    assert!(!plan.config.omit_executable_search_path);
+    // Older versions refuse unknown fields, and their plans look like this one.
+    assert!(!json.contains(FIELD));
+    let saved = Plan::from_json(&json).unwrap();
+    assert!(!saved.config.omit_executable_search_path);
+
+    let ws = ws.omit();
+    let json = plan(&ws.config).unwrap().to_json().unwrap();
+    assert!(json.contains(&format!("\"{FIELD}\": true")));
 }
 
 #[test]
