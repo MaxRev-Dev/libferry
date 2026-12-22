@@ -106,7 +106,7 @@ fn library_version(target: Target, name: &str) -> Option<(String, Vec<String>)> 
 /// Libraries that are present in versions that differ. A shorter version, such
 /// as 1 beside 1.2, is an alias of the longer one. `libraries` holds destinations
 /// and the paths to report.
-pub(super) fn repeated_versions<'a>(
+pub(crate) fn repeated_versions<'a>(
     config: &Config,
     libraries: impl Iterator<Item = (&'a str, &'a Path)>,
 ) -> Vec<Diagnostic> {

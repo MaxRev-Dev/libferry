@@ -1,6 +1,6 @@
 //! Standalone verification: inspect the bundle, not the original input roots.
 
-mod names;
+pub(crate) mod names;
 
 use crate::{
     CheckReport, Config,

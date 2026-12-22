@@ -250,7 +250,8 @@ pub(crate) fn protect_sources(
 /// - The host loader's search paths and environment are not used.
 /// - The same inputs and configuration give the same plan.
 /// - A required dependency that cannot be resolved is an error.
-/// - Missing Mach-O weak dependencies are recorded in [`Plan::warnings`].
+/// - Missing Mach-O weak dependencies, and two versions of one library, are
+///   recorded in [`Plan::warnings`].
 ///
 /// The output directory must not exist, but its parent must.
 ///
@@ -312,6 +313,11 @@ pub fn plan(config: &Config) -> Result<Plan> {
             &mut warnings,
         )?);
     }
+    let libraries = files
+        .iter()
+        .filter(|file| file.role != FileRole::Executable)
+        .map(|file| (file.destination.as_str(), file.source.as_path()));
+    warnings.extend(crate::check::names::repeated_versions(&config, libraries));
     plan_data(&config, &mut files)?;
     Plan::new(config, files, warnings)
 }

@@ -556,6 +556,46 @@ fn check_reports_unrenamed_copies_with_the_rename_flags_of_plan() {
 }
 
 #[test]
+fn plan_and_apply_print_the_warning_about_two_versions() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../libferry/tests/fixtures/binaries/linux-x64/libc-fixture.so.1");
+    let input = root.join("input");
+    fs::create_dir(&input).unwrap();
+    let (first, second) = (input.join("libfoo.so.1"), input.join("libfoo.so.2"));
+    fs::copy(&source, &first).unwrap();
+    fs::copy(&source, &second).unwrap();
+    let (bundle, plan) = (root.join("bundle"), root.join("plan.json"));
+    let planned = invoke(&[
+        "plan",
+        "--target",
+        "linux-x64",
+        "--seed",
+        s(&first),
+        "--seed",
+        s(&second),
+        "--output",
+        s(&bundle),
+        "--plan-file",
+        s(&plan),
+    ]);
+    let applied = invoke(&["apply", "--plan-file", s(&plan)]);
+    let checked = invoke(&["check", "--target", "linux-x64", "--output", s(&bundle)]);
+    for result in [planned, applied, checked] {
+        assert_eq!(result.status.code(), Some(0), "{result:?}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        assert!(
+            stderr.starts_with(
+                "warning: more than one version of a library: libfoo.so.1, libfoo.so.2;"
+            ),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn version_names_the_program() {
     let output = Command::new(env!("CARGO_BIN_EXE_libferry"))
         .arg("--version")

@@ -456,3 +456,38 @@ fn aliases_and_other_libraries_are_not_two_versions() {
         assert_eq!(found, None, "{names:?}");
     }
 }
+
+#[test]
+fn plan_records_two_versions_with_their_source() {
+    for (target, names) in [
+        (Target::LinuxArm64, ["libfoo.so.1", "libfoo.so.2"]),
+        (Target::OsxX64, ["libfoo.1.dylib", "libfoo.2.dylib"]),
+        (Target::WinX64, ["foo-1.dll", "foo-2.dll"]),
+    ] {
+        let (temp, mut config) = bundle(target, &names);
+        let root = temp.path().canonicalize().unwrap();
+        config.output = root.join("again");
+        config.seeds = (0..2)
+            .map(|i| Seed {
+                path: root.join(format!("input-{i}")).join(names[i]),
+                role: None,
+                destination: None,
+            })
+            .collect();
+        let planned = plan(&config).unwrap();
+        if target.format() == BinaryFormat::Pe {
+            assert_eq!(planned.warnings, []);
+            continue;
+        }
+        let [warning] = &planned.warnings[..] else {
+            panic!("{:?}", planned.warnings);
+        };
+        assert_eq!(warning.severity, Severity::Warning);
+        assert_eq!(warning.binary.as_ref(), Some(&config.seeds[0].path));
+        assert!(warning.message.starts_with(VERSIONS), "{warning:?}");
+        assert!(warning.message.contains(&names.join(", ")), "{warning:?}");
+        // The file decisions are the same as without the warning.
+        config.seeds.pop();
+        assert_eq!(planned.files[0], plan(&config).unwrap().files[0]);
+    }
+}
