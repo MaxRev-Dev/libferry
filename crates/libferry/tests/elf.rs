@@ -175,9 +175,11 @@ fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
     for rpath in [false, true] {
         let mut ws = Workspace::new(Target::LinuxArm64, "liba.so");
         set_paths(&ws.input("liba.so"), rpath, "/build-only/lib:");
-        // The empty entry must not find a library in the current directory.
+        // Nothing is searched, not even the current directory.
         let roots = std::mem::take(&mut ws.config.search_roots);
-        assert!(plan(&ws.config).is_err());
+        let error = plan(&ws.config).unwrap_err();
+        assert!(error.0.message.contains("required dependency not found"));
+        assert!(error.0.attempted_paths.is_empty());
         ws.config.search_roots = roots;
 
         let p = plan(&ws.config).unwrap();
