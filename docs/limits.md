@@ -55,6 +55,9 @@
   - as PIE (`-pie`);
   - with `-Wl,-z,max-page-size=4096`, if it never runs on systems with larger pages;
   - with a long placeholder path, such as `-Wl,-rpath,/` followed by 200 letters.
+- ELF files with more than one `RUNPATH` entry, or more than one `RPATH` entry, are
+  refused by `plan`, also with `--omit-executable-search-path`. One entry with several
+  paths separated by colons is fine.
 - Requiring newer GLIBCXX or CXXABI versions than the policy expects produces a
   warning. Compatibility of GCC and other runtimes is your responsibility. See
   [policies](policies.md).
