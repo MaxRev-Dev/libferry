@@ -231,6 +231,16 @@ pub(crate) fn changed_source(error: Error) -> Error {
     }
 }
 
+/// For work on files and folders that were all found before: a missing one has been
+/// deleted since.
+pub(crate) fn deleted_input(error: Error) -> Error {
+    if error.kind() == ErrorKind::Io && error.io_kind() == Some(std::io::ErrorKind::NotFound) {
+        error.with_kind(ErrorKind::ChangedInput)
+    } else {
+        error
+    }
+}
+
 fn overlaps(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
@@ -340,19 +350,21 @@ pub fn plan(config: &Config) -> Result<Plan> {
         true,
     )?;
     let mut warnings = Vec::new();
-    let nodes = resolve::discover(&config, &mut warnings)
-        .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))?;
+    let nodes = resolve::discover(&config, &mut warnings)?;
+    plan_discovered(config, &nodes, warnings)
+}
+
+/// Makes the decisions for the files that [`resolve::discover`] found.
+fn plan_discovered(
+    config: Config,
+    nodes: &BTreeMap<PathBuf, Node>,
+    mut warnings: Vec<Diagnostic>,
+) -> Result<Plan> {
     protect_sources(&config, &config.output, nodes.keys().cloned(), true)
         .map_err(changed_source)?;
-    let public = public_destinations(&config, &nodes)?;
-    let placements = assign_destinations(&config, &nodes, &public)?;
-    let mut files = Vec::new();
-    for (source, node) in &nodes {
-        files.push(
-            plan_native(&config, source, node, &placements, &mut warnings)
-                .map_err(|e| e.or_kind(ErrorKind::UnsupportedInput))?,
-        );
-    }
+    let public = public_destinations(&config, nodes)?;
+    let placements = assign_destinations(&config, nodes, &public)?;
+    let mut files = plan_natives(&config, nodes, &placements, &mut warnings)?;
     check_omitted_search_paths(&config, &files)?;
     let native = files
         .iter()
@@ -504,6 +516,19 @@ fn assign_destinations(
         );
     }
     Ok(placements)
+}
+
+fn plan_natives(
+    config: &Config,
+    nodes: &BTreeMap<PathBuf, Node>,
+    placements: &BTreeMap<PathBuf, Placement>,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<Vec<PlannedFile>> {
+    nodes
+        .iter()
+        .map(|(source, node)| plan_native(config, source, node, placements, warnings))
+        .collect::<Result<_>>()
+        .map_err(|e| deleted_input(e.or_kind(ErrorKind::UnsupportedInput)))
 }
 
 /// Decide every edit, import resolution and signing action for one file.
@@ -840,7 +865,7 @@ fn plan_data(config: &Config, files: &mut Vec<PlannedFile>) -> Result<()> {
             let source = resolve::canonical_file(&extra.source).map_err(changed_source)?;
             crate::backend::validate_data(&source)?;
             files.push(PlannedFile {
-                sha256: sha256(&source)?,
+                sha256: sha256(&source).map_err(changed_source)?,
                 source,
                 destination: extra.destination.clone(),
                 kind: FileKind::Data,
@@ -903,52 +928,113 @@ mod tests {
         config::{ConfigPatch, Preset},
     };
 
-    type Nodes = BTreeMap<PathBuf, Node>;
+    struct Discovered {
+        _temp: tempfile::TempDir,
+        input: PathBuf,
+        config: Config,
+        nodes: BTreeMap<PathBuf, Node>,
+    }
 
-    fn discovered() -> (Config, PathBuf, Nodes) {
-        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/binaries/linux-x64")
-            .canonicalize()
-            .unwrap();
-        let overrides = ConfigPatch {
-            target: Some(Target::LinuxX64),
-            output: Some("bundle".into()),
-            search_roots: Some(vec![input.clone()]),
-            seeds: Some(vec![Seed {
-                path: input.join("liba.so"),
-                role: None,
-                destination: None,
-            }]),
-            ..Default::default()
-        };
-        let config = Config::merge(&Preset::flat().unwrap(), None, overrides, &input).unwrap();
-        let nodes = resolve::discover(&config, &mut Vec::new()).unwrap();
-        assert_eq!(nodes.len(), 3);
-        (config, input, nodes)
+    impl Discovered {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let input = temp.path().canonicalize().unwrap().join("input");
+            fs::create_dir(&input).unwrap();
+            let fixtures =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binaries/linux-x64");
+            for entry in fs::read_dir(fixtures).unwrap() {
+                let entry = entry.unwrap();
+                fs::copy(entry.path(), input.join(entry.file_name())).unwrap();
+            }
+            let overrides = ConfigPatch {
+                target: Some(Target::LinuxX64),
+                output: Some("bundle".into()),
+                search_roots: Some(vec![input.clone()]),
+                seeds: Some(vec![Seed {
+                    path: input.join("liba.so"),
+                    role: None,
+                    destination: None,
+                }]),
+                ..Default::default()
+            };
+            let preset = Preset::flat().unwrap();
+            let config = Config::merge(&preset, None, overrides, input.parent().unwrap()).unwrap();
+            let nodes = resolve::discover(&config, &mut Vec::new()).unwrap();
+            assert_eq!(nodes.len(), 3);
+            Self {
+                _temp: temp,
+                input,
+                config,
+                nodes,
+            }
+        }
+
+        fn delete(&self, name: &str) {
+            fs::remove_file(self.input.join(name)).unwrap();
+        }
+
+        fn placements(&self) -> Result<BTreeMap<PathBuf, Placement>> {
+            let public = public_destinations(&self.config, &self.nodes)?;
+            assign_destinations(&self.config, &self.nodes, &public)
+        }
+
+        fn natives(&self, placements: &BTreeMap<PathBuf, Placement>) -> Result<Vec<PlannedFile>> {
+            plan_natives(&self.config, &self.nodes, placements, &mut Vec::new())
+        }
+    }
+
+    #[track_caller]
+    fn assert_changed<T>(result: Result<T>, name: &str) {
+        let error = result.err().expect("the change must be noticed");
+        assert_eq!(error.kind(), ErrorKind::ChangedInput, "{error}");
+        assert!(error.to_string().contains(name), "{error}");
     }
 
     // A build that replaces a symlink while planning changes the canonical path of
     // a file, so the path is not among the discovered ones.
     #[test]
     fn seed_replaced_while_planning_is_an_error() {
-        let (config, input, mut nodes) = discovered();
-        nodes.remove(&input.join("liba.so")).unwrap();
-        let error = public_destinations(&config, &nodes).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::ChangedInput, "{error}");
-        assert!(error.to_string().contains("liba.so"), "{error}");
+        let mut found = Discovered::new();
+        found.nodes.remove(&found.input.join("liba.so")).unwrap();
+        assert_changed(found.placements(), "liba.so");
     }
 
     #[test]
     fn dependency_replaced_while_planning_is_an_error() {
-        let (config, input, mut nodes) = discovered();
-        nodes.remove(&input.join("libb.so.1")).unwrap();
-        let public = public_destinations(&config, &nodes).unwrap();
-        let placements = assign_destinations(&config, &nodes, &public).unwrap();
-        let source = input.join("liba.so");
-        let node = &nodes[&source];
-        let result = plan_native(&config, &source, node, &placements, &mut Vec::new());
-        let error = result.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::ChangedInput, "{error}");
-        assert!(error.to_string().contains("libb.so.1"), "{error}");
+        let mut found = Discovered::new();
+        found.nodes.remove(&found.input.join("libb.so.1")).unwrap();
+        let placements = found.placements().unwrap();
+        assert_changed(found.natives(&placements), "libb.so.1");
+    }
+
+    #[test]
+    fn files_deleted_at_any_step_of_planning_are_changed_inputs() {
+        let found = Discovered::new();
+        found.delete("liba.so");
+        let discovered = resolve::discover(&found.config, &mut Vec::new());
+        assert_changed(discovered, "liba.so");
+        assert_changed(public_destinations(&found.config, &found.nodes), "liba.so");
+
+        let found = Discovered::new();
+        found.delete("libb.so.1");
+        assert_changed(found.placements(), "libb.so.1");
+        let result = plan_discovered(found.config.clone(), &found.nodes, Vec::new());
+        assert_changed(result, "libb.so.1");
+
+        // The rename makes the planner read the file again.
+        let mut found = Discovered::new();
+        found.config.rename.mode = RenameMode::Hash;
+        let placements = found.placements().unwrap();
+        found.delete("libb.so.1");
+        assert_changed(found.natives(&placements), "libb.so.1");
+
+        let mut found = Discovered::new();
+        let source = found.input.join("note.txt");
+        found.config.extras.push(crate::config::Extra::new(
+            source,
+            ExtraKind::Data,
+            "note.txt",
+        ));
+        assert_changed(plan_data(&found.config, &mut Vec::new()), "note.txt");
     }
 }

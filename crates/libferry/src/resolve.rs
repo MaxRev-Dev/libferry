@@ -8,7 +8,7 @@ use crate::{
     Config,
     backend::{BinaryMetadata, EditingBackend, Import, LiefBackend},
     model::{BinaryFormat, Diagnostic, Error, ErrorKind, FileRole, ImportKind, Result, Severity},
-    plan::io_error,
+    plan::{deleted_input, io_error},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -105,10 +105,17 @@ pub(crate) fn inspect(
 /// while deduplicating its canonical source. Revisit different loader
 /// contexts and reject divergent resolutions rather than silently choosing a
 /// single result for all contexts.
+///
+/// The caller must have resolved the seeds and plugins, so that a missing one has been
+/// deleted since.
 pub(crate) fn discover(
     config: &Config,
     warnings: &mut Vec<Diagnostic>,
 ) -> Result<BTreeMap<PathBuf, Node>> {
+    walk(config, warnings).map_err(|e| deleted_input(e.or_kind(ErrorKind::UnsupportedInput)))
+}
+
+fn walk(config: &Config, warnings: &mut Vec<Diagnostic>) -> Result<BTreeMap<PathBuf, Node>> {
     // The context may name a target path that does not exist on this host.
     let executable_context = config
         .executable_context
