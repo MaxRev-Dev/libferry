@@ -9,7 +9,7 @@ use crate::{
         BinaryFormat, BinaryMetadata, Diagnostic, Error, FileRole, ImportKind, Result, Severity,
         SignatureState, safe_component, validate_relative_path,
     },
-    plan::{basename, flat_name, in_dir, io_error, parent_dir},
+    plan::{basename, flat_name, in_dir, io_error, parent_dir, refuse_parent_reference},
     resolve::{contextual, inspect},
 };
 use std::{
@@ -341,6 +341,9 @@ pub fn check(config: &Config) -> Result<CheckReport> {
         for dependency in &metadata.imports {
             let name = &dependency.name;
             let result = (|| {
+                if config.omits_search_path(metadata.role) {
+                    refuse_parent_reference(name)?;
+                }
                 if config.policy.excluded(config.target, name)?.is_some() {
                     if metadata.format != BinaryFormat::MachO {
                         flat_name(name)?;

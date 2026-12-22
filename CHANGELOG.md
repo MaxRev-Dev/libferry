@@ -9,7 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--omit-executable-search-path`, or `omit_executable_search_path` in the config
   file, leaves programs without a library search path (`RUNPATH` on Linux,
   `LC_RPATH` on macOS). Use it when programs are copied away from their libraries,
-  and supply the library folder when starting them. The default is unchanged.
+  and supply the library folder when starting them. On macOS, programs in another
+  folder than their libraries also need `macho_identity_style = "rpath"`. The
+  default is unchanged.
 
 ## [0.2.0] - 2026-12-22
 

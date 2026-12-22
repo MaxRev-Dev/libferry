@@ -19,7 +19,7 @@ main part of the message below.
 | `Mach-O signature-loss consent required` | A signed macOS file must be edited. Accept an ad-hoc signature with `--allow-macho-signature-loss` |
 | `@executable_path requires an explicit executable context` | Name the program that will load the library with [`executable_context`](configuration.md) |
 | `omit_executable_search_path requires the libraries of a program in library_dir` | A program without a search path needs a library that a seed or plugin entry puts in another folder. Remove that `destination`, or plan without the option |
-| `omit_executable_search_path does not remove fixed @loader_path references` (warning) | Set [`macho_identity_style = "rpath"`](configuration.md#layout) if the programs will be copied to another folder |
+| `program refers to a library through a parent folder` | Set [`macho_identity_style = "rpath"`](configuration.md#layout) and plan again. `check` gives the same message. If the library is in `policy.exclude`, libferry does not change the reference, so link the program with another path |
 
 ## When applying
 

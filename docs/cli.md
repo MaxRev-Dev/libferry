@@ -116,13 +116,16 @@ Whoever starts such a program must supply the bundle's `library_dir`:
   uses a copy of the library installed on the system.
 - **macOS:** set `DYLD_LIBRARY_PATH` to it. The system ignores this variable for
   programs with the hardened runtime, and removes it when a system program such as
-  `/bin/sh` is in between. See [limits](limits.md#macos-mach-o) for
-  `macho_identity_style`, which must be `rpath` if you copy programs.
+  `/bin/sh` is in between. If programs and libraries are in different folders, also
+  set [`macho_identity_style = "rpath"`](configuration.md#layout). Otherwise `plan`
+  stops, because the program would refer to its libraries by a fixed path through a
+  parent folder, such as `@loader_path/../lib/liba.dylib`.
 - **Windows:** the flag is accepted and changes nothing, because Windows programs
   store no search path.
 
-With the flag, `check` requires that programs have no search path and that the
-libraries they need directly are in `library_dir`. It cannot see whether the path is
+With the flag, `check` requires that programs have no search path and no reference
+through a parent folder, and that the libraries they need directly are in
+`library_dir` or at a fixed path below the program. It cannot see whether the path is
 supplied when the program starts. Without the flag, it still fails for a program
 that cannot find its libraries.
 

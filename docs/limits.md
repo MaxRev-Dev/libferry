@@ -86,10 +86,11 @@
   `macho_identity_style = "rpath"`.
 - A program copied away from its libraries has the same problem as
   [on Linux](#linux-elf). `--omit-executable-search-path` removes every `LC_RPATH`
-  from programs, but `@loader_path/../...` references are fixed paths and stay, and
-  `plan` warns about them. Set `macho_identity_style = "rpath"` as well. The program
-  then has only `@rpath/NAME` references that it cannot resolve itself, so whoever
-  starts it must [supply the folder](cli.md#programs-without-a-search-path).
+  from programs. Fixed references through a parent folder, such as
+  `@loader_path/../lib/NAME`, have the same effect, so `plan` and `check` refuse
+  them. With `macho_identity_style = "rpath"` the program has `@rpath/NAME`
+  references instead. It cannot resolve these itself, so whoever starts it must
+  [supply the folder](cli.md#programs-without-a-search-path).
 - Missing weak (optional) imports produce warnings.
 - Edits need free space in the file header. Link with
   `-Wl,-headerpad,0x1000` if necessary.

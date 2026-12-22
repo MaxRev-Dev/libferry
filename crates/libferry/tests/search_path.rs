@@ -1,9 +1,10 @@
 //! `omit_executable_search_path`: programs without a RUNPATH or LC_RPATH.
 
 use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, MachoIdentityStyle, Preset, Seed};
+use libferry::config::{ConfigPatch, Extra, ExtraKind, MachoIdentityStyle, Preset, Seed};
 use libferry::model::{BinaryFormat, BinaryMetadata, CheckReport, FileRole, SignatureState};
-use libferry::{Config, EditingBackend, Plan, Target, apply, check, plan};
+use libferry::sign::AppleSigner;
+use libferry::{Config, EditingBackend, Plan, SigningBackend, Target, apply, check, plan};
 use lief::{
     elf::{
         self,
@@ -11,7 +12,7 @@ use lief::{
     },
     macho::{
         self,
-        commands::{LoadCommandTypes, RPath},
+        commands::{Commands, LoadCommandTypes, RPath},
     },
 };
 use std::{
@@ -342,35 +343,101 @@ fn libraries_of_such_a_program_must_be_in_the_library_folder() {
     }
 }
 
+/// Rewrite the path by which a macOS program refers to liba, and sign it again.
+fn refer_to_liba(program: &Path, reference: &str) {
+    let fat = macho::FatBinary::parse(program).unwrap();
+    let mut binary = fat.iter().next().unwrap();
+    for command in binary.commands() {
+        if let Commands::Dylib(mut dylib) = command
+            && dylib.name().ends_with("/liba.dylib")
+        {
+            dylib.set_name(reference);
+        }
+    }
+    binary.write(program);
+    AppleSigner.sign_ad_hoc(program).unwrap();
+}
+
+const PARENT_REFERENCE: &str = "set macho_identity_style = \"rpath\"";
+
 #[test]
-fn loader_relative_macho_programs_keep_fixed_paths_and_plan_says_so() {
-    let mut ws = Workspace::for_target(Target::OsxArm64).omit();
+fn macho_programs_may_not_refer_to_libraries_through_a_parent_folder() {
+    let mut ws = Workspace::for_target(Target::OsxArm64);
     ws.config.layout.macho_identity_style = MachoIdentityStyle::LoaderRelative;
     let plan = ws.build();
     let program = &ws.built(&plan, FileRole::Executable)[0];
-    assert!(program.rpath.is_empty());
     let fixed = "@loader_path/../Frameworks/liba.dylib";
     assert!(program.imports.iter().any(|i| i.name == fixed));
-    let warnings: Vec<_> = plan
-        .warnings
-        .iter()
-        .filter(|w| w.message.contains("omit_executable_search_path"))
-        .collect();
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].dependency.as_deref(), Some(fixed));
-    assert!(ws.check(true).success());
+    assert!(program.rpath.is_empty());
+    assert!(ws.check(false).success());
+    let report = ws.check(true);
+    assert!(has_message(&report, PARENT_REFERENCE), "{report:?}");
 
-    // Nothing can point outside if the program is above its libraries.
+    let mut ws = ws.omit();
+    ws.config.output = ws.root.join("refused");
+    let error = libferry::plan(&ws.config).unwrap_err();
+    assert!(error.0.message.contains(PARENT_REFERENCE), "{error}");
+    assert_eq!(error.0.binary, Some(ws.program()));
+    assert_eq!(error.0.dependency.as_deref(), Some(fixed));
+}
+
+#[test]
+fn check_finds_every_form_of_a_parent_folder_reference() {
+    let ws = Workspace::for_target(Target::OsxArm64).omit();
+    ws.build();
+    let program = ws.config.output.join("Contents/MacOS/fixture");
+    for reference in [
+        "@loader_path/../Frameworks/liba.dylib",
+        "@executable_path/../Frameworks/liba.dylib",
+        "@loader_path/./../Frameworks/liba.dylib",
+        "@loader_path/sub/../../Frameworks/liba.dylib",
+        "@rpath/../Frameworks/liba.dylib",
+        "../Frameworks/liba.dylib",
+    ] {
+        refer_to_liba(&program, reference);
+        // Leaving the library to the system does not make the reference safe.
+        for exclude in [vec![], vec!["liba.dylib".to_owned()]] {
+            let mut config = ws.config.clone();
+            config.policy.exclude = exclude;
+            let report = check(&config).unwrap();
+            assert!(
+                has_message(&report, PARENT_REFERENCE),
+                "{reference}: {report:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn plan_refuses_a_parent_folder_reference_to_an_excluded_library() {
+    let mut ws = Workspace::for_target(Target::OsxArm64);
+    refer_to_liba(&ws.program(), "@executable_path/../lib/liba.dylib");
+    ws.config.policy.exclude = vec!["liba.dylib".into()];
+    plan(&ws.config).unwrap();
+    let ws = ws.omit();
+    let error = plan(&ws.config).unwrap_err();
+    assert!(error.0.message.contains(PARENT_REFERENCE), "{error}");
+}
+
+#[test]
+fn macho_references_that_stay_below_the_program_are_accepted() {
     let mut ws = Workspace::for_target(Target::OsxArm64).omit();
     ws.config.layout.macho_identity_style = MachoIdentityStyle::LoaderRelative;
     ws.config.layout.executable_dir = "Contents".into();
-    assert!(
-        libferry::plan(&ws.config)
-            .unwrap()
-            .warnings
-            .iter()
-            .all(|w| !w.message.contains("omit_executable_search_path"))
-    );
+    // A library may still refer to its neighbors through a parent folder.
+    ws.config.extras.push(Extra {
+        source: ws.root.join("input/liba.dylib"),
+        kind: ExtraKind::Plugin,
+        destination: "Contents/PlugIns/liba.dylib".into(),
+    });
+    let plan = ws.build();
+    let names = |role| {
+        let metadata = ws.built(&plan, role).remove(0);
+        metadata.imports.into_iter().map(|i| i.name)
+    };
+    assert!(names(FileRole::Executable).any(|n| n == "@loader_path/PlugIns/liba.dylib"));
+    assert!(names(FileRole::Plugin).any(|n| n == "@loader_path/../Frameworks/libb.1.dylib"));
+    assert!(check(&ws.config).unwrap().success());
 }
 
 #[test]
