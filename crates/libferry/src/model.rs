@@ -448,7 +448,7 @@ pub struct Plan {
 }
 
 // Increment whenever reviewed policy data changes.
-const POLICY_DATA_VERSION: u32 = 3;
+const POLICY_DATA_VERSION: u32 = 4;
 
 impl Plan {
     /// Builds a plan for the current policy version, validates it and sorts it.

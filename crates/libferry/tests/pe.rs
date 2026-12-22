@@ -827,3 +827,97 @@ fn windows_api_set_policy_does_not_exclude_ordinary_api_named_dlls() {
     apply(&bundle).unwrap();
     assert!(check(&config).unwrap().success());
 }
+
+/// Makes `b-dependency.dll` import `name` instead of `c-dependency.dll`.
+fn with_dependency(root: &Path, name: &str) {
+    use libferry::model::{Edits, ImportKind, ImportRename};
+    let old = "c-dependency.dll";
+    LiefBackend
+        .edit(
+            &root.join("input/b-dependency.dll"),
+            Target::WinX64,
+            &Edits {
+                imports: vec![ImportRename {
+                    old_name: old.into(),
+                    new_name: name.into(),
+                    kind: ImportKind::Normal,
+                }],
+                pe_backend: Some(if name.len() <= old.len() {
+                    PeEditBackend::InPlace
+                } else {
+                    PeEditBackend::AppendedSection
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn windows_components_with_runtime_like_names_are_left_to_windows() {
+    for name in [
+        "mfc42.dll",
+        "mfc42u.dll",
+        "mfcaptureengine.dll",
+        "mfcore.dll",
+        "mfcsubs.dll",
+        "msvcp110_win.dll",
+        "msvcp60.dll",
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root);
+        with_dependency(&root, name);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let redist = root.join("redist");
+        fs::create_dir(&redist).unwrap();
+        fs::copy(root.join("input/c-dependency.dll"), redist.join(name)).unwrap();
+        config.redist_roots.push(redist);
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 2, "{name}");
+        assert_eq!(bundle.warnings, [], "{name}");
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success(), "{name}");
+
+        config.output = root.join("local-copy");
+        let copy = root.join("input").join(name);
+        fs::copy(root.join("input/c-dependency.dll"), &copy).unwrap();
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 2, "{name}");
+        assert_eq!(bundle.warnings.len(), 1, "{name}");
+        let warning = &bundle.warnings[0].message;
+        assert!(
+            warning.contains(&format!("local copy {}", copy.display())),
+            "{warning}"
+        );
+        assert!(warning.contains(&format!("windows:{name}")), "{warning}");
+    }
+}
+
+#[test]
+fn redistributable_runtimes_come_from_the_redist_roots_unrenamed() {
+    for name in ["msvcp140.dll", "mfc140u.dll"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut config = setup(&root);
+        with_dependency(&root, name);
+        config.rename.mode = RenameMode::Suffix;
+        config.rename.suffix = Some("-test".into());
+        let error = plan(&config).unwrap_err();
+        assert_eq!(error.0.dependency.as_deref(), Some(name));
+        // The redist root wins over a copy next to the importer.
+        let redist = root.join("redist");
+        fs::create_dir(&redist).unwrap();
+        for directory in [&redist, &root.join("input")] {
+            fs::copy(root.join("input/c-dependency.dll"), directory.join(name)).unwrap();
+        }
+        config.redist_roots.push(redist.clone());
+        let bundle = plan(&config).unwrap();
+        assert_eq!(bundle.files.len(), 3, "{name}");
+        let runtime = bundle.files.iter().find(|f| f.destination == name).unwrap();
+        assert_eq!(runtime.source, redist.join(name));
+        apply(&bundle).unwrap();
+        assert!(check(&config).unwrap().success(), "{name}");
+    }
+}
