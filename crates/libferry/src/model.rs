@@ -749,6 +749,10 @@ pub enum ErrorKind {
     /// the policy allows.
     PolicyViolation,
     /// An input changed or disappeared while planning, or since the plan was made.
+    ///
+    /// A library that disappears before it is looked for is a
+    /// [`MissingDependency`](Self::MissingDependency), because nothing shows that it was
+    /// there. A seed or extra that is missing from the start is [`Io`](Self::Io).
     ChangedInput,
     /// A file cannot be changed or signed as needed, or the result did not pass its
     /// verification.

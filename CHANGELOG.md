@@ -8,21 +8,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Error::kind` tells failures apart, such as invalid settings, a missing dependency, a
   changed input, an unsupported edit or an I/O error. `Error::io_kind` gives the kind of
-  the I/O error.
+  the I/O error, and `source` the error itself.
 - `Seed::new`, `Extra::new` and `PathMapping::new`.
+- `Hash` for `Target` and the other small enums.
 - License files, a README and package details for both crates.
 
 ### Fixed
 
 - `Plan::save` accepts a file name without a folder, such as `plan.json`.
 - `plan` reports an error instead of panicking if an input is replaced while planning.
+- The error for a file that cannot be read says why, for example "Permission denied",
+  instead of "cannot parse ELF binary".
+- The error for a library that is a symbolic link to a missing file says so and names
+  the link.
+- The error for an output or plan path that ends in `..` no longer blames the encoding
+  of the file name.
 
 ### Breaking for Rust users
 
-The command line and the saved plan format are unchanged.
+The command line options and the saved plan format are unchanged.
 
 - The modules `backend` and `sign` are private, and so are `BinaryMetadata`, `Import`,
   `SignatureState` and `Plan::new`. Use `plan`, `apply` and `check`.
+- `SchemaVersion` and `SCHEMA_VERSION` are gone. Configs have a `ConfigVersion` and plans
+  a `PlanVersion`. `Preset` no longer shows its version.
 - `Error` has no public field and no serde support. Use `Error::diagnostic` or
   `Error::into_diagnostic`. `Diagnostic` can be printed and serialized.
 - Most public types are `#[non_exhaustive]`. Use the new constructors instead of struct

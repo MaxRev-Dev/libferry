@@ -80,14 +80,19 @@ Most types are marked `#[non_exhaustive]`, so matches on their enums need a `_` 
 | `MissingDependency` | A required library was not found |
 | `Conflict` | Two files compete for one library name or destination |
 | `PolicyViolation` | A system library would be bundled, or a newer glibc is needed |
-| `ChangedInput` | An input changed or disappeared during or after planning |
+| `ChangedInput` | An input changed or disappeared during or after planning (see below) |
 | `UnsupportedEdit` | A file cannot be edited or signed as needed |
 | `ConsentRequired` | A signature would be lost, and the settings do not allow it |
 | `VerificationFailed` | The finished bundle did not pass its check |
 | `Io` | Reading or writing failed |
 | `Other` | Anything else |
 
-`Error::io_kind` returns the `std::io::ErrorKind` if an I/O error was the cause.
+A library that disappears before `plan` looks for it is a `MissingDependency`, because
+`plan` cannot know that it was there. A seed or data file that is missing from the start
+is `Io`.
+
+`Error::io_kind` returns the `std::io::ErrorKind` if an I/O error was the cause, and
+`source` returns the error itself. The message already includes its text.
 `Error::diagnostic` has the message, target, file, dependency and searched paths.
 
 ## Saved plans
