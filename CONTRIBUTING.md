@@ -120,18 +120,32 @@ not replace `libferry check`.
 3. `release.yml` builds `libferry-RID.tar.gz` for each system, with a SHA-256 file
    and license notices, and attaches them to a draft GitHub release.
 4. Review the draft, then publish it.
-5. Publish the crates by hand from the tagged commit, the library first. The command
-   line needs the new library version, so it cannot be published before:
+5. Publish the crates by hand. The owner of the crates does this. Check out the tag and
+   look at the files that would be published:
 
    ```sh
+   git fetch --tags
+   git switch --detach v0.1.0   # the new tag
+   git status --short   # must print nothing
+   cargo package --list -p libferry
+   cargo package --list -p libferry-cli
+   ```
+
+   Then log in with a crates.io token and publish the library first. The command line
+   needs the new library version, so it cannot be published before:
+
+   ```sh
+   cargo login
    cargo publish --locked -p libferry
    cargo publish --locked -p libferry-cli
+   cargo logout
    ```
 
    A published version cannot be replaced, only yanked.
 6. Look at `https://docs.rs/crate/libferry/VERSION/builds`. docs.rs has no network, so
    `package.metadata.docs.rs` in the library's `Cargo.toml` stops LIEF's download.
-   `scripts/test-packages.py` builds the documentation with the same arguments.
+   `scripts/test-packages.py` builds the documentation with the same arguments and
+   without access to the download.
 
 Starting `release.yml` by hand only builds the archives. It copies
 `docs/policies.md` into them, so keep that path.
