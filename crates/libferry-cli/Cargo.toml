@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "Command-line tool that bundles native programs and libraries with the shared libraries they need"
-documentation = "https://github.com/MaxRev-Dev/libferry/blob/main/docs/cli.md"
 readme = "README.md"
 keywords = ["elf", "mach-o", "pe", "bundle", "shared-library"]
 categories = ["command-line-utilities", "development-tools::build-utils"]

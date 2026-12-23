@@ -12,6 +12,9 @@ libferry apply --plan-file plan.json
 libferry check --target linux-x64 --output bundle
 ```
 
+These pages describe the `main` branch, which can be ahead of the published version.
+`libferry --help` describes the installed one.
+
 - [Command line guide](https://github.com/MaxRev-Dev/libferry/blob/main/docs/cli.md)
 - [Configuration files and presets](https://github.com/MaxRev-Dev/libferry/blob/main/docs/configuration.md)
 - [Limits](https://github.com/MaxRev-Dev/libferry/blob/main/docs/limits.md)

@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "Bundles native programs and libraries with the shared libraries they need, for Linux, macOS and Windows"
-documentation = "https://github.com/MaxRev-Dev/libferry/blob/main/docs/library.md"
 readme = "README.md"
 keywords = ["elf", "mach-o", "pe", "bundle", "shared-library"]
 categories = ["development-tools::build-utils"]

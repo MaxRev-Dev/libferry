@@ -31,6 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+These pages describe the `main` branch, which can be ahead of the published version:
+
 - [Library guide](https://github.com/MaxRev-Dev/libferry/blob/main/docs/library.md)
 - [Limits](https://github.com/MaxRev-Dev/libferry/blob/main/docs/limits.md)
 - [Changelog](https://github.com/MaxRev-Dev/libferry/blob/main/CHANGELOG.md)
@@ -42,7 +44,7 @@ access. Set `LIEF_RUST_PRECOMPILED` to a folder with the unpacked LIEF 1.0.0 arc
 for your system to build without it. Building on Windows on Arm also needs `clang` and
 `clang-cl`.
 
-`cargo doc --open` shows the API reference.
+`cargo doc --open` shows the API reference. For published versions it is on docs.rs.
 
 ## License
 
