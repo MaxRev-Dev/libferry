@@ -1,0 +1,429 @@
+{
+  "schema_version": 1,
+  "policy_version": 4,
+  "target": "win-x64",
+  "output_root": "/work/out",
+  "config": {
+    "target": "win-x64",
+    "output": "/work/out",
+    "seeds": [],
+    "search_roots": [
+      "/work/in"
+    ],
+    "redist_roots": [
+      "/work/redist"
+    ],
+    "path_mappings": [],
+    "executable_context": null,
+    "policy": {
+      "ids": [],
+      "include": [],
+      "exclude": [],
+      "glibc_floor": "2.35",
+      "rules": [
+        {
+          "id": "windows:api-ms-win-*.dll",
+          "matcher": {
+            "basename": "api-ms-win-*.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ext-ms-*.dll",
+          "matcher": {
+            "basename": "ext-ms-*.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ucrtbase.dll",
+          "matcher": {
+            "basename": "ucrtbase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:kernel32.dll",
+          "matcher": {
+            "basename": "kernel32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:kernelbase.dll",
+          "matcher": {
+            "basename": "kernelbase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ntdll.dll",
+          "matcher": {
+            "basename": "ntdll.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:advapi32.dll",
+          "matcher": {
+            "basename": "advapi32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:combase.dll",
+          "matcher": {
+            "basename": "combase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:gdi32.dll",
+          "matcher": {
+            "basename": "gdi32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:gdi32full.dll",
+          "matcher": {
+            "basename": "gdi32full.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:user32.dll",
+          "matcher": {
+            "basename": "user32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:win32u.dll",
+          "matcher": {
+            "basename": "win32u.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ole32.dll",
+          "matcher": {
+            "basename": "ole32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:oleaut32.dll",
+          "matcher": {
+            "basename": "oleaut32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:rpcrt4.dll",
+          "matcher": {
+            "basename": "rpcrt4.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msvcrt.dll",
+          "matcher": {
+            "basename": "msvcrt.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:sechost.dll",
+          "matcher": {
+            "basename": "sechost.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:shell32.dll",
+          "matcher": {
+            "basename": "shell32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:shlwapi.dll",
+          "matcher": {
+            "basename": "shlwapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ws2_32.dll",
+          "matcher": {
+            "basename": "ws2_32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:bcrypt.dll",
+          "matcher": {
+            "basename": "bcrypt.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:imm32.dll",
+          "matcher": {
+            "basename": "imm32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:clbcatq.dll",
+          "matcher": {
+            "basename": "clbcatq.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:psapi.dll",
+          "matcher": {
+            "basename": "psapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:comdlg32.dll",
+          "matcher": {
+            "basename": "comdlg32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:crypt32.dll",
+          "matcher": {
+            "basename": "crypt32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:difxapi.dll",
+          "matcher": {
+            "basename": "difxapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msctf.dll",
+          "matcher": {
+            "basename": "msctf.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msvcp_win.dll",
+          "matcher": {
+            "basename": "msvcp_win.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:normaliz.dll",
+          "matcher": {
+            "basename": "normaliz.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:nsi.dll",
+          "matcher": {
+            "basename": "nsi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:profapi.dll",
+          "matcher": {
+            "basename": "profapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:version.dll",
+          "matcher": {
+            "basename": "version.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:wintrust.dll",
+          "matcher": {
+            "basename": "wintrust.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:wldap32.dll",
+          "matcher": {
+            "basename": "wldap32.dll"
+          },
+          "hard": true
+        }
+      ]
+    },
+    "rename": {
+      "mode": "none",
+      "suffix": null,
+      "keep": []
+    },
+    "layout": {
+      "library_dir": ".",
+      "executable_dir": ".",
+      "plugin_dir": ".",
+      "data_dir": ".",
+      "macho_identity_style": "loader_relative"
+    },
+    "allow_pe_signature_loss": true,
+    "allow_macho_signature_loss": false,
+    "extras": []
+  },
+  "files": [
+    {
+      "source": "/work/in/a.dll",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "a.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "old.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "a.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "old.dll",
+            "new_name": "a.dll",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": true,
+        "pe_backend": "in_place"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/b.dll",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "b.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "old.dll",
+          "kind": "delay",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "a.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "old.dll",
+            "new_name": "a.dll",
+            "kind": "delay"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "appended_section",
+        "pe_fallback_reason": "names do not fit"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/c.dll",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "c.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "old.dll",
+          "kind": "forward",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "a.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "old.dll",
+            "new_name": "a.dll",
+            "kind": "forward"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "section_padding",
+        "pe_fallback_reason": "names do not fit"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/d.dll",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "d.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "old.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "a.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "old.dll",
+            "new_name": "a.dll",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "lief_rebuild",
+        "pe_fallback_reason": "names do not fit"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    }
+  ],
+  "warnings": []
+}

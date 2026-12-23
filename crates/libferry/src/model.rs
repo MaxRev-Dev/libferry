@@ -2,41 +2,60 @@
 
 use std::{
     collections::BTreeSet,
-    fmt,
+    fmt, io,
     path::{Path, PathBuf},
     str::FromStr,
+    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
-/// The only schema version accepted in TOML configs, presets and JSON plans.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Defines the version field of one file format. Each format has its own type, so that
+/// a new version of one does not affect the others.
+macro_rules! format_version {
+    ($(#[$doc:meta])* $name:ident = $current:literal, $invalid:path) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "u32", into = "u32")]
+        #[non_exhaustive]
+        pub struct $name;
 
-/// The independently versioned TOML and JSON v1 schemas.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u32", into = "u32")]
-pub struct SchemaVersion;
+        impl TryFrom<u32> for $name {
+            type Error = $crate::Error;
 
-impl TryFrom<u32> for SchemaVersion {
-    type Error = Error;
-
-    fn try_from(version: u32) -> Result<Self> {
-        if version == SCHEMA_VERSION {
-            Ok(Self)
-        } else {
-            Err(Error::new(format!(
-                "unsupported schema version {version}; expected {SCHEMA_VERSION}"
-            )))
+            fn try_from(version: u32) -> $crate::Result<Self> {
+                if version == $current {
+                    Ok(Self)
+                } else {
+                    Err($invalid(format!(
+                        "unsupported schema version {version}; expected {}",
+                        $current
+                    )))
+                }
+            }
         }
-    }
-}
 
-impl From<SchemaVersion> for u32 {
-    fn from(_: SchemaVersion) -> Self {
-        SCHEMA_VERSION
-    }
+        impl From<$name> for u32 {
+            fn from(_: $name) -> Self {
+                $current
+            }
+        }
+    };
+}
+pub(crate) use format_version;
+
+format_version! {
+    /// The `schema_version` of a saved [`Plan`]. Only version 1 exists.
+    ///
+    /// ```
+    /// use libferry::model::PlanVersion;
+    ///
+    /// assert_eq!(u32::from(PlanVersion::default()), 1);
+    /// assert!(PlanVersion::try_from(2).is_err());
+    /// ```
+    PlanVersion = 1, invalid_plan
 }
 
 /// A canonical supported target, independent of the host.
@@ -52,7 +71,8 @@ impl From<SchemaVersion> for u32 {
 /// assert!("linux-musl-x64".parse::<Target>().is_err());
 /// # Ok::<(), libferry::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Target {
     /// `linux-x64`: 64-bit x86 Linux with glibc.
     #[serde(rename = "linux-x64")]
@@ -149,14 +169,15 @@ impl FromStr for Target {
             "osx-arm64" => Ok(Self::OsxArm64),
             "win-x64" => Ok(Self::WinX64),
             "win-arm64" => Ok(Self::WinArm64),
-            _ => Err(Error::new(format!("unsupported target {rid:?}"))),
+            _ => Err(invalid_config(format!("unsupported target {rid:?}"))),
         }
     }
 }
 
 /// Operating system family of a [`Target`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TargetOs {
     /// Linux.
     Linux,
@@ -167,8 +188,9 @@ pub enum TargetOs {
 }
 
 /// Supported CPU architectures.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Architecture {
     /// x86-64.
     X64,
@@ -177,8 +199,9 @@ pub enum Architecture {
 }
 
 /// Binary interface of a target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Abi {
     /// Linux with glibc.
     Gnu,
@@ -189,8 +212,9 @@ pub enum Abi {
 }
 
 /// Native object file format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum BinaryFormat {
     /// Linux ELF.
     Elf,
@@ -201,8 +225,9 @@ pub enum BinaryFormat {
 }
 
 /// How a bundle member is used. It selects the default [`Layout`](crate::config::Layout) directory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum FileRole {
     /// A shared library.
     Library,
@@ -214,8 +239,9 @@ pub enum FileRole {
     Data,
 }
 
-/// Whether a planned file is inspected as a binary or only copied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Whether a planned file is inspected as a binary or only copied. There is no third
+/// way, so matches can be exhaustive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
     /// An ELF, PE or Mach-O file.
@@ -225,8 +251,9 @@ pub enum FileKind {
 }
 
 /// The loader mechanism that names a dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ImportKind {
     /// An ordinary load-time dependency.
     Normal,
@@ -242,78 +269,10 @@ pub enum ImportKind {
     Upward,
 }
 
-/// One dependency entry read from a binary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Import {
-    /// Name or load path exactly as stored in the binary.
-    pub name: String,
-    /// Loader mechanism of this entry.
-    pub kind: ImportKind,
-    /// PE only: imported names, or `#N` for ordinals. Empty for ELF and Mach-O.
-    pub symbols: Vec<String>,
-    /// ELF only: required symbol versions such as `GLIBC_2.17`.
-    pub version_requirements: Vec<String>,
-}
-
-/// Code signature status found during inspection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SignatureState {
-    /// The format is not checked for signatures (ELF).
-    NotApplicable,
-    /// No signature.
-    Absent,
-    /// A signature exists but was not verified (PE, or a fat Mach-O input).
-    Present,
-    /// A thin Mach-O signature that passed verification.
-    Valid,
-    /// A thin Mach-O signature that failed verification.
-    Invalid,
-}
-
-/// Metadata for one selected architecture, without LIEF types.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BinaryMetadata {
-    /// Object file format.
-    pub format: BinaryFormat,
-    /// Architecture of the selected binary.
-    pub architecture: Architecture,
-    /// ABI of the selected binary.
-    pub abi: Abi,
-    /// Library or executable, from the selected binary's header.
-    pub role: FileRole,
-    /// True if the file is a Mach-O universal (fat) container.
-    pub fat_input: bool,
-    /// Dependency entries, including PE delay-load and forwarder entries.
-    pub imports: Vec<Import>,
-    /// Imported symbols that cannot be attributed to a particular dependency
-    /// (for example, ELF undefined dynamic symbols).
-    pub imported_symbols: Vec<String>,
-    /// ELF SONAME, Mach-O install ID or PE export directory name.
-    pub self_identity: Option<String>,
-    /// ELF DT_RPATH or Mach-O LC_RPATH.
-    pub rpath: Vec<String>,
-    /// ELF DT_RUNPATH, distinguishing absence from an empty entry.
-    pub runpath: Option<Vec<String>>,
-    /// Code signature status.
-    pub signature: SignatureState,
-    /// Verification diagnostic when a Mach-O signature is invalid.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signature_error: Option<String>,
-}
-
-impl BinaryMetadata {
-    pub(crate) fn requires_signing(&self, edits: &Edits) -> bool {
-        self.format == BinaryFormat::MachO
-            && (edits != &Edits::default() || self.signature != SignatureState::Valid)
-    }
-}
-
 /// A dependency entry of a planned file and how it was resolved.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ResolvedImport {
     /// Original name in the source binary, before any rename.
     pub name: String,
@@ -326,18 +285,22 @@ pub struct ResolvedImport {
 /// Outcome of resolving one import.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum DependencyResolution {
     /// Satisfied by another file in the bundle.
+    #[non_exhaustive]
     Bundled {
         /// Bundle-relative `/`-separated path of the provider.
         destination: String,
     },
     /// Left to the target system by a policy rule. It is not copied.
+    #[non_exhaustive]
     System {
         /// Identifier of the matching rule, or `user-exclude:PATTERN`.
         rule: String,
     },
     /// A Mach-O weak dependency that was not found.
+    #[non_exhaustive]
     MissingWeak {
         /// Why the dependency was left out.
         reason: String,
@@ -347,6 +310,7 @@ pub enum DependencyResolution {
 /// A recorded change to one dependency name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ImportRename {
     /// Name currently stored in the binary.
     pub old_name: String,
@@ -359,6 +323,7 @@ pub struct ImportRename {
 /// Renames the library in an ELF version requirement record. It must match an [`ImportRename`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct VersionDependencyChange {
     /// Library name currently in the record.
     pub old_name: String,
@@ -367,8 +332,9 @@ pub struct VersionDependencyChange {
 }
 
 /// How PE names are rewritten. [`plan`](crate::plan()) chooses it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PeEditBackend {
     /// New names fit in the space of the old ones.
     InPlace,
@@ -384,6 +350,7 @@ pub enum PeEditBackend {
 /// unchanged; an empty replacement path list means remove existing paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Edits {
     /// Dependency names to change.
     pub imports: Vec<ImportRename>,
@@ -407,6 +374,7 @@ pub struct Edits {
 /// One file of the bundle and every action to take on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PlannedFile {
     /// Absolute host path of the input file.
     pub source: PathBuf,
@@ -431,12 +399,14 @@ pub struct PlannedFile {
 
 /// A reviewed, serializable description of a bundle, made by [`plan`](crate::plan()).
 ///
-/// A plan holds absolute host paths. Use it on the filesystem where it was made.
+/// Get one from [`plan`](crate::plan()) or [`Plan::from_json`]. A plan holds absolute
+/// host paths. Use it on the filesystem where it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Plan {
     /// Plan format version.
-    pub schema_version: SchemaVersion,
+    pub schema_version: PlanVersion,
     /// Version of the built-in policy data. A different version is rejected, so re-run planning.
     #[serde(default)]
     pub policy_version: u32,
@@ -456,16 +426,15 @@ pub struct Plan {
 const POLICY_DATA_VERSION: u32 = 4;
 
 impl Plan {
-    /// Builds a plan for the current policy version, validates it and sorts it.
-    ///
-    /// The target and output root are taken from `config`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when [`Plan::validate`] rejects the result.
-    pub fn new(config: Config, files: Vec<PlannedFile>, warnings: Vec<Diagnostic>) -> Result<Self> {
+    /// Builds a plan for the current policy version, validates it and sorts it. The
+    /// target and output root are taken from `config`.
+    pub(crate) fn new(
+        config: Config,
+        files: Vec<PlannedFile>,
+        warnings: Vec<Diagnostic>,
+    ) -> Result<Self> {
         let mut plan = Self {
-            schema_version: SchemaVersion,
+            schema_version: PlanVersion,
             policy_version: POLICY_DATA_VERSION,
             target: config.target,
             output_root: config.output.clone(),
@@ -490,7 +459,8 @@ impl Plan {
         self.validate()?;
         let mut plan = self.clone();
         plan.sort();
-        serde_json::to_string_pretty(&plan).map_err(|e| Error::new(format!("serialize plan: {e}")))
+        serde_json::to_string_pretty(&plan)
+            .map_err(|e| invalid_plan(format!("serialize plan: {e}")))
     }
 
     /// Parse strict schema v1 and reject malformed structural decisions.
@@ -503,7 +473,7 @@ impl Plan {
     /// plan that [`Plan::validate`] rejects.
     pub fn from_json(json: &str) -> Result<Self> {
         let mut plan: Self =
-            serde_json::from_str(json).map_err(|e| Error::new(format!("parse plan: {e}")))?;
+            serde_json::from_str(json).map_err(|e| invalid_plan(format!("parse plan: {e}")))?;
         plan.validate()?;
         plan.sort();
         Ok(plan)
@@ -517,51 +487,52 @@ impl Plan {
     /// destinations, malformed hashes, inconsistent entries, a bundled import with
     /// no provider, or a signature change without consent.
     pub fn validate(&self) -> Result<()> {
+        let in_plan = |error: Error| error.with_kind(ErrorKind::InvalidPlan);
         if self.policy_version != POLICY_DATA_VERSION {
-            return Err(Error::new(format!(
+            return Err(invalid_plan(format!(
                 "policy data changed (saved version {}, current version {}); re-run libferry plan",
                 self.policy_version, POLICY_DATA_VERSION
             )));
         }
-        self.config.validate()?;
+        self.config.validate().map_err(in_plan)?;
         if self.target != self.config.target || self.output_root != self.config.output {
-            return Err(Error::new(
+            return Err(invalid_plan(
                 "plan target/output disagree with effective configuration",
             ));
         }
         let mut destinations = BTreeSet::new();
         for file in &self.files {
-            require_absolute(&file.source, "planned source")?;
-            validate_relative_path(&file.destination, false)?;
+            require_absolute(&file.source, "planned source").map_err(in_plan)?;
+            validate_relative_path(&file.destination, false).map_err(in_plan)?;
             if file.sha256.len() != 64
                 || !file
                     .sha256
                     .bytes()
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid SHA-256 for {}",
                     file.source.display()
                 )));
             }
             let key = self.target.destination_key(&file.destination);
             if !destinations.insert(key) {
-                return Err(Error::new(format!(
-                    "conflicting destination {}",
-                    file.destination
-                )));
+                return Err(Error::of(
+                    ErrorKind::Conflict,
+                    format!("conflicting destination {}", file.destination),
+                ));
             }
             if (file.kind == FileKind::Data) != (file.role == FileRole::Data)
                 || (file.kind == FileKind::Data
                     && (!file.imports.is_empty() || file.edits != Edits::default() || file.sign))
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid data/native plan entry {}",
                     file.destination
                 )));
             }
             if file.sign && self.target.format() != BinaryFormat::MachO {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "signing only applies to Mach-O: {}",
                     file.destination
                 )));
@@ -570,7 +541,7 @@ impl Plan {
                 && (self.target.format() != BinaryFormat::MachO
                     || slice != self.target.architecture())
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "invalid selected slice for {}",
                     file.destination
                 )));
@@ -578,20 +549,23 @@ impl Plan {
             if (file.edits.remove_pe_signature || file.edits.pe_backend.is_some())
                 && self.target.format() != BinaryFormat::Pe
             {
-                return Err(Error::new(format!("PE-only edit for {}", file.destination)));
+                return Err(invalid_plan(format!(
+                    "PE-only edit for {}",
+                    file.destination
+                )));
             }
             if file.replaces_macho_signature
                 && (!file.sign
                     || self.target.format() != BinaryFormat::MachO
                     || !self.config.allow_macho_signature_loss)
             {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "Mach-O signature replacement lacks consent: {}",
                     file.destination
                 )));
             }
             if file.edits.remove_pe_signature && !self.config.allow_pe_signature_loss {
-                return Err(Error::new(format!(
+                return Err(invalid_plan(format!(
                     "PE signature removal lacks consent: {}",
                     file.destination
                 )));
@@ -600,10 +574,13 @@ impl Plan {
         for destination in &destinations {
             for (index, _) in destination.match_indices('/') {
                 if destinations.contains(&destination[..index]) {
-                    return Err(Error::new(format!(
-                        "file/directory destination conflict: {} and {destination}",
-                        &destination[..index]
-                    )));
+                    return Err(Error::of(
+                        ErrorKind::Conflict,
+                        format!(
+                            "file/directory destination conflict: {} and {destination}",
+                            &destination[..index]
+                        ),
+                    ));
                 }
             }
         }
@@ -611,13 +588,13 @@ impl Plan {
             for import in &file.imports {
                 match &import.resolution {
                     DependencyResolution::Bundled { destination } => {
-                        validate_relative_path(destination, false)?;
+                        validate_relative_path(destination, false).map_err(in_plan)?;
                         if !self
                             .files
                             .iter()
                             .any(|f| f.destination == *destination && f.kind == FileKind::Native)
                         {
-                            return Err(Error::new(format!(
+                            return Err(invalid_plan(format!(
                                 "bundle dependency {destination} has no planned native file"
                             )));
                         }
@@ -626,7 +603,7 @@ impl Plan {
                         if self.target.format() != BinaryFormat::MachO
                             || import.kind != ImportKind::Weak =>
                     {
-                        return Err(Error::new(format!(
+                        return Err(invalid_plan(format!(
                             "required dependency {} cannot be missing",
                             import.name
                         )));
@@ -649,8 +626,8 @@ impl Plan {
     }
 }
 
-/// Whether a diagnostic is fatal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// Whether a diagnostic is fatal. It is or it is not, so matches can be exhaustive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// Reported, but does not make a check fail.
@@ -662,6 +639,7 @@ pub enum Severity {
 /// A warning or error with the context needed to act on it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Diagnostic {
     /// Warning or error.
     pub severity: Severity,
@@ -677,17 +655,38 @@ pub struct Diagnostic {
     pub attempted_paths: Vec<PathBuf>,
 }
 
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)?;
+        if let Some(target) = self.target {
+            write!(f, " (target: {target})")?;
+        }
+        if let Some(binary) = &self.binary {
+            write!(f, " (binary: {})", binary.display())?;
+        }
+        if let Some(dependency) = &self.dependency {
+            write!(f, " (dependency: {dependency})")?;
+        }
+        for path in &self.attempted_paths {
+            write!(f, " (tried: {})", path.display())?;
+        }
+        Ok(())
+    }
+}
+
 /// Result of [`check`](crate::check()). It serializes as `{ success, findings }`.
 ///
 /// ```
 /// use libferry::{CheckReport, Error, model::Severity};
 ///
-/// let mut warning = Error::new("optional library missing").0;
+/// let mut warning = Error::new("optional library missing").into_diagnostic();
 /// warning.severity = Severity::Warning;
 /// assert!(CheckReport::new(vec![warning]).success());
-/// assert!(!CheckReport::new(vec![Error::new("broken").0]).success());
+/// let error = Error::new("broken").into_diagnostic();
+/// assert!(!CheckReport::new(vec![error]).success());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CheckReport {
     /// Warnings and errors found in the bundle.
     pub findings: Vec<Diagnostic>,
@@ -719,52 +718,185 @@ impl Serialize for CheckReport {
     }
 }
 
-/// Actionable structured failure; no backend-specific error types leak.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Error(pub Diagnostic);
+/// The reason for an [`Error`], for callers that handle failures differently.
+///
+/// ```
+/// use libferry::{ErrorKind, Target};
+///
+/// let error = "linux-musl-x64".parse::<Target>().unwrap_err();
+/// assert_eq!(error.kind(), ErrorKind::InvalidConfig);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The configuration, a preset or a target name is invalid, or the settings do
+    /// not fit the inputs.
+    InvalidConfig,
+    /// The plan cannot be read, contradicts itself or its sources, or was made with
+    /// other policy data. Plan again.
+    InvalidPlan,
+    /// The output or plan file already exists, overlaps the inputs or cannot be used.
+    InvalidOutput,
+    /// An input is damaged, does not match the target or uses a feature that is not
+    /// supported.
+    UnsupportedInput,
+    /// A required library was not found. See [`Diagnostic::dependency`] and
+    /// [`Diagnostic::attempted_paths`].
+    MissingDependency,
+    /// Two files compete for one library name or destination.
+    Conflict,
+    /// The system library policy forbids a file, or a binary needs a newer glibc than
+    /// the policy allows.
+    PolicyViolation,
+    /// An input changed or disappeared while planning, or since the plan was made.
+    ///
+    /// A library that disappears before it is looked for is a
+    /// [`MissingDependency`](Self::MissingDependency), because nothing shows that it was
+    /// there. A seed or extra that is missing from the start is [`Io`](Self::Io).
+    ChangedInput,
+    /// A file cannot be changed or signed as needed, or the result did not pass its
+    /// verification.
+    UnsupportedEdit,
+    /// An edit would remove or replace a signature, and the configuration does not
+    /// allow it.
+    ConsentRequired,
+    /// The finished bundle did not pass its final check, so it was not published.
+    VerificationFailed,
+    /// Reading or writing a file failed. See [`Error::io_kind`].
+    Io,
+    /// Any other failure, such as an error made with [`Error::new`].
+    Other,
+}
+
+/// A failure with its reason and the context needed to act on it.
+///
+/// [`Error::kind`] tells failures apart. The text and [`Error::diagnostic`] describe
+/// them for people. If an I/O error caused the failure,
+/// [`source`](std::error::Error::source) returns it. The message already includes its
+/// text, so print only the message.
+///
+/// Two errors are equal if their kinds, I/O error kinds and diagnostics are.
+#[derive(Debug, Clone)]
+pub struct Error {
+    kind: ErrorKind,
+    /// Shared, because it cannot be cloned.
+    source: Option<Arc<io::Error>>,
+    /// Boxed to keep results small.
+    pub(crate) diagnostic: Box<Diagnostic>,
+}
 
 impl Error {
-    /// Creates an error with only a message.
+    /// Creates an error of kind [`ErrorKind::Other`] with only a message.
     pub fn new(message: impl Into<String>) -> Self {
-        Self(Diagnostic {
-            severity: Severity::Error,
-            message: message.into(),
-            target: None,
-            binary: None,
-            dependency: None,
-            attempted_paths: Vec::new(),
-        })
+        Self::of(ErrorKind::Other, message)
+    }
+
+    pub(crate) fn of(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            source: None,
+            diagnostic: Box::new(Diagnostic {
+                severity: Severity::Error,
+                message: message.into(),
+                target: None,
+                binary: None,
+                dependency: None,
+                attempted_paths: Vec::new(),
+            }),
+        }
+    }
+
+    /// The message must include the text of the I/O error.
+    pub(crate) fn io(message: impl Into<String>, error: io::Error) -> Self {
+        Self {
+            source: Some(Arc::new(error)),
+            ..Self::of(ErrorKind::Io, message)
+        }
+    }
+
+    pub(crate) fn with_kind(self, kind: ErrorKind) -> Self {
+        Self { kind, ..self }
+    }
+
+    /// Sets the reason unless the place that found the problem already did.
+    pub(crate) fn or_kind(self, kind: ErrorKind) -> Self {
+        if self.kind == ErrorKind::Other {
+            self.with_kind(kind)
+        } else {
+            self
+        }
+    }
+
+    /// Takes the reason from an error whose text is part of this message.
+    pub(crate) fn because_of(self, cause: &Self) -> Self {
+        Self {
+            kind: cause.kind,
+            source: cause.source.clone(),
+            ..self
+        }
+    }
+
+    /// The reason for the failure.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// The kind of the I/O error behind the failure, if there was one.
+    ///
+    /// It can be set for other kinds than [`ErrorKind::Io`]. For example, a source that
+    /// was deleted after planning is [`ErrorKind::ChangedInput`] with
+    /// [`NotFound`](std::io::ErrorKind::NotFound).
+    pub fn io_kind(&self) -> Option<io::ErrorKind> {
+        self.source.as_ref().map(|error| error.kind())
+    }
+
+    /// The message and the files, target and dependency concerned.
+    pub fn diagnostic(&self) -> &Diagnostic {
+        &self.diagnostic
+    }
+
+    /// Like [`Error::diagnostic`], for keeping or changing it.
+    pub fn into_diagnostic(self) -> Diagnostic {
+        *self.diagnostic
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.message)?;
-        if let Some(target) = self.0.target {
-            write!(f, " (target: {target})")?;
-        }
-        if let Some(binary) = &self.0.binary {
-            write!(f, " (binary: {})", binary.display())?;
-        }
-        if let Some(dependency) = &self.0.dependency {
-            write!(f, " (dependency: {dependency})")?;
-        }
-        for path in &self.0.attempted_paths {
-            write!(f, " (tried: {})", path.display())?;
-        }
-        Ok(())
+        self.diagnostic.fmt(f)
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_deref().map(|error| error as _)
+    }
+}
+
+impl PartialEq for Error {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.io_kind() == other.io_kind()
+            && self.diagnostic == other.diagnostic
+    }
+}
+
+impl Eq for Error {}
 
 /// Result with the library's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub(crate) fn invalid_config(message: impl Into<String>) -> Error {
+    Error::of(ErrorKind::InvalidConfig, message)
+}
+
+pub(crate) fn invalid_plan(message: impl Into<String>) -> Error {
+    Error::of(ErrorKind::InvalidPlan, message)
+}
+
 pub(crate) fn require_absolute(path: &Path, description: &str) -> Result<()> {
     if !path.is_absolute() {
-        return Err(Error::new(format!(
+        return Err(invalid_config(format!(
             "{description} must be an absolute host path: {}",
             path.display()
         )));
@@ -795,7 +927,9 @@ pub fn validate_relative_path(path: &str, allow_root: bool) -> Result<()> {
         return Ok(());
     }
     if !path.split('/').all(safe_component) {
-        return Err(Error::new(format!("unsafe relative destination {path:?}")));
+        return Err(invalid_config(format!(
+            "unsafe relative destination {path:?}"
+        )));
     }
     Ok(())
 }

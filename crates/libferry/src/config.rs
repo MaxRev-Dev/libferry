@@ -11,8 +11,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Error, FileRole, Result, SchemaVersion, Target, TargetOs, require_absolute, safe_component,
-    validate_relative_path,
+    Error, ErrorKind, FileRole, Result, Target, TargetOs, format_version, invalid_config,
+    require_absolute, safe_component, validate_relative_path,
 };
 
 pub use policy::{Policy, PolicyMatch, PolicyPatch, PolicyRule};
@@ -22,8 +22,18 @@ pub use preset::{Preset, PresetTarget};
 use policy::{linux_policy, policy_rules, target_glob};
 
 /// An entry binary whose dependencies are bundled.
+///
+/// Make one with [`Seed::new`] and set the optional fields if needed.
+///
+/// ```
+/// use libferry::{config::Seed, model::FileRole};
+///
+/// let mut seed = Seed::new("build/libfoo.so");
+/// seed.role = Some(FileRole::Plugin);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Seed {
     /// Host path of the binary. Absolute once merged.
     pub path: PathBuf,
@@ -33,9 +43,21 @@ pub struct Seed {
     pub destination: Option<String>,
 }
 
+impl Seed {
+    /// Takes the role from the binary and the destination from the layout.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            role: None,
+            destination: None,
+        }
+    }
+}
+
 /// Kind of an explicitly listed extra file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ExtraKind {
     /// Copied unchanged. Must not be a native binary.
     Data,
@@ -46,6 +68,7 @@ pub enum ExtraKind {
 /// A file or data directory that dependency discovery would not find.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Extra {
     /// Host path. Absolute once merged. A data source may be a non-empty directory without symlinks.
     pub source: PathBuf,
@@ -53,6 +76,21 @@ pub struct Extra {
     pub kind: ExtraKind,
     /// Bundle-relative path of the file, or of the directory for a data directory.
     pub destination: String,
+}
+
+impl Extra {
+    /// Copies `source` to `destination` in the bundle.
+    pub fn new(
+        source: impl Into<PathBuf>,
+        kind: ExtraKind,
+        destination: impl Into<String>,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            kind,
+            destination: destination.into(),
+        }
+    }
 }
 
 /// Expand data directories into the same file entries used for ordinary extras.
@@ -67,23 +105,23 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                 .file_type()
                 .map_err(|e| crate::plan::io_error("inspect data extra", &path, e))?;
             if kind.is_symlink() {
-                return Err(Error::new(format!(
-                    "data directory contains a symlink: {}",
-                    path.display()
-                )));
+                return Err(Error::of(
+                    ErrorKind::UnsupportedInput,
+                    format!("data directory contains a symlink: {}", path.display()),
+                ));
             }
             if kind.is_dir() {
                 visit(root, &path, destination, out)?;
             } else if kind.is_file() {
-                let relative = path
-                    .strip_prefix(root)
-                    .map_err(|_| Error::new("invalid data extra path"))?;
+                let relative = path.strip_prefix(root).map_err(|_| {
+                    Error::of(ErrorKind::UnsupportedInput, "invalid data extra path")
+                })?;
                 let parts = relative
                     .components()
                     .map(|part| {
-                        part.as_os_str()
-                            .to_str()
-                            .ok_or_else(|| Error::new("data extra path is not UTF-8"))
+                        part.as_os_str().to_str().ok_or_else(|| {
+                            Error::of(ErrorKind::UnsupportedInput, "data extra path is not UTF-8")
+                        })
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let dest = format!("{destination}/{}", parts.join("/"));
@@ -94,10 +132,13 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                     destination: dest,
                 });
             } else {
-                return Err(Error::new(format!(
-                    "data directory contains a non-regular file: {}",
-                    path.display()
-                )));
+                return Err(Error::of(
+                    ErrorKind::UnsupportedInput,
+                    format!(
+                        "data directory contains a non-regular file: {}",
+                        path.display()
+                    ),
+                ));
             }
         }
         Ok(())
@@ -115,10 +156,10 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
                 &mut result,
             )?;
             if start == result.len() {
-                return Err(Error::new(format!(
-                    "data directory is empty: {}",
-                    extra.source.display()
-                )));
+                return Err(Error::of(
+                    ErrorKind::UnsupportedInput,
+                    format!("data directory is empty: {}", extra.source.display()),
+                ));
             }
         } else {
             result.push(extra.clone());
@@ -131,6 +172,7 @@ pub(crate) fn expand_extras(extras: &[Extra]) -> Result<Vec<Extra>> {
 /// Maps absolute paths stored in binaries to host directories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PathMapping {
     /// Absolute path on the target, such as `/opt/sdk` or `C:\\sdk`. Matches whole components.
     pub target_prefix: String,
@@ -138,9 +180,20 @@ pub struct PathMapping {
     pub host_root: PathBuf,
 }
 
+impl PathMapping {
+    /// Reads paths below `target_prefix` from `host_root`.
+    pub fn new(target_prefix: impl Into<String>, host_root: impl Into<PathBuf>) -> Self {
+        Self {
+            target_prefix: target_prefix.into(),
+            host_root: host_root.into(),
+        }
+    }
+}
+
 /// How internal libraries are renamed to avoid name collisions.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum RenameMode {
     /// Keep names. This is the default.
     #[default]
@@ -157,6 +210,7 @@ pub enum RenameMode {
 /// signed libraries are not renamed either.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Rename {
     /// Renaming method.
     pub mode: RenameMode,
@@ -167,6 +221,8 @@ pub struct Rename {
 }
 
 /// Partial [`Rename`]. A `None` field keeps the earlier value.
+///
+/// Like [`ConfigPatch`], it is written with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenamePatch {
@@ -202,8 +258,9 @@ impl Rename {
 }
 
 /// How bundled Mach-O libraries refer to each other.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum MachoIdentityStyle {
     /// `@loader_path/...` names. This is the default.
     #[default]
@@ -218,6 +275,7 @@ pub enum MachoIdentityStyle {
 /// Windows targets the library, executable and plugin directories must be the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Layout {
     /// Directory for libraries.
     pub library_dir: String,
@@ -233,6 +291,8 @@ pub struct Layout {
 }
 
 /// Partial [`Layout`]. A `None` field keeps the earlier value.
+///
+/// Like [`ConfigPatch`], it is written with `..Default::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutPatch {
@@ -268,13 +328,35 @@ impl Layout {
     }
 }
 
+format_version! {
+    /// The `schema_version` of configuration files. Only version 1 exists.
+    ConfigVersion = 1, invalid_config
+}
+
 /// Explicit config-file or CLI fields. Absence means keep the previous value.
 /// The schema version is mandatory when parsing a TOML file.
+///
+/// Set the fields you need and end with `..Default::default()`, also if you set all
+/// of them. New settings add fields to the patches in any release.
+///
+/// ```
+/// use libferry::config::{ConfigPatch, RenameMode, RenamePatch, Seed};
+///
+/// let patch = ConfigPatch {
+///     seeds: Some(vec![Seed::new("build/libapp.so")]),
+///     rename: Some(RenamePatch {
+///         mode: Some(RenameMode::Hash),
+///         ..Default::default()
+///     }),
+///     ..Default::default()
+/// };
+/// assert_eq!(patch.output, None);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigPatch {
     /// Must be 1.
-    pub schema_version: SchemaVersion,
+    pub schema_version: ConfigVersion,
     /// Target platform. Required after merging.
     pub target: Option<Target>,
     /// Directory to create, or to check. Required after merging.
@@ -329,7 +411,7 @@ impl ConfigPatch {
     /// ```
     pub fn from_toml(text: &str, base: &Path) -> Result<Self> {
         let mut patch: Self =
-            toml::from_str(text).map_err(|e| Error::new(format!("parse config: {e}")))?;
+            toml::from_str(text).map_err(|e| invalid_config(format!("parse config: {e}")))?;
         patch.resolve_paths(base)?;
         Ok(patch)
     }
@@ -338,7 +420,7 @@ impl ConfigPatch {
         require_absolute(base, "config base directory")?;
         fn resolve(path: &mut PathBuf, base: &Path) -> Result<()> {
             if path.as_os_str().is_empty() {
-                return Err(Error::new("empty host path in configuration"));
+                return Err(invalid_config("empty host path in configuration"));
             }
             if !path.is_absolute() {
                 *path = base.join(&*path);
@@ -374,8 +456,11 @@ impl ConfigPatch {
 
 /// Fully resolved configuration recorded in a saved plan. No ambient loader
 /// search paths, CLI values or host architecture defaults are consulted.
+///
+/// Make one with [`Config::merge`]. The fields can be changed afterwards.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Config {
     /// Target platform.
     pub target: Target,
@@ -441,11 +526,11 @@ impl Config {
         let target = cli
             .target
             .or(file.target)
-            .ok_or_else(|| Error::new("target is required"))?;
+            .ok_or_else(|| invalid_config("target is required"))?;
         let selected = preset
             .targets
             .get(&target)
-            .ok_or_else(|| Error::new(format!("preset does not support {target}")))?;
+            .ok_or_else(|| invalid_config(format!("preset does not support {target}")))?;
         let mut policy = Policy::default();
         if target.os() == TargetOs::Linux {
             policy.glibc_floor = linux_policy()?.glibc_floor;
@@ -469,7 +554,7 @@ impl Config {
             output: cli
                 .output
                 .or(file.output)
-                .ok_or_else(|| Error::new("output is required"))?,
+                .ok_or_else(|| invalid_config("output is required"))?,
             seeds: cli.seeds.or(file.seeds).unwrap_or_default(),
             search_roots: cli.search_roots.or(file.search_roots).unwrap_or_default(),
             redist_roots: cli.redist_roots.or(file.redist_roots).unwrap_or_default(),
@@ -514,7 +599,7 @@ impl Config {
         for seed in &self.seeds {
             require_absolute(&seed.path, "seed path")?;
             if seed.role == Some(FileRole::Data) {
-                return Err(Error::new("data files must use an extra, not a seed"));
+                return Err(invalid_config("data files must use an extra, not a seed"));
             }
             if let Some(destination) = &seed.destination {
                 validate_relative_path(destination, false)?;
@@ -526,7 +611,7 @@ impl Config {
             validate_relative_path(&extra.destination, false)?;
             let key = self.target.destination_key(&extra.destination);
             if !extra_destinations.insert(key) {
-                return Err(Error::new(format!(
+                return Err(invalid_config(format!(
                     "conflicting extra destination {}",
                     extra.destination
                 )));
@@ -544,12 +629,12 @@ impl Config {
             && (self.layout.library_dir != self.layout.executable_dir
                 || self.layout.library_dir != self.layout.plugin_dir)
         {
-            return Err(Error::new(
+            return Err(invalid_config(
                 "PE executable, library and plugin directories must be flat",
             ));
         }
         if self.rename.mode != RenameMode::Suffix && self.rename.suffix.is_some() {
-            return Err(Error::new("rename suffix requires suffix mode"));
+            return Err(invalid_config("rename suffix requires suffix mode"));
         }
         if self.rename.mode == RenameMode::Suffix
             && !self
@@ -558,7 +643,7 @@ impl Config {
                 .as_deref()
                 .is_some_and(|s| s.len() > 1 && s.starts_with('-') && safe_component(s))
         {
-            return Err(Error::new(
+            return Err(invalid_config(
                 "suffix rename requires a filesystem-safe hyphenated suffix",
             ));
         }
@@ -570,7 +655,7 @@ impl Config {
             .chain(&self.policy.exclude)
         {
             if glob.is_empty() || glob.chars().any(|c| c.is_control() || "/\\:".contains(c)) {
-                return Err(Error::new(format!(
+                return Err(invalid_config(format!(
                     "expected a basename glob, not {glob:?}"
                 )));
             }
@@ -585,19 +670,19 @@ impl Config {
             .collect();
         for include in &self.policy.include {
             if excluded.contains(&normalize_name(include)) {
-                return Err(Error::new(format!(
+                return Err(invalid_config(format!(
                     "conflicting policy include/exclude {include:?}"
                 )));
             }
         }
         if self.policy.rules != policy_rules(self.target, &self.policy.ids)? {
-            return Err(Error::new(
+            return Err(invalid_config(
                 "effective system policy does not match the reviewed policy rules",
             ));
         }
         let floor = self.policy.glibc_floor.split_once('.');
         if !floor.is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok()) {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "invalid glibc floor {:?}",
                 self.policy.glibc_floor
             )));
@@ -607,7 +692,7 @@ impl Config {
             require_absolute(&mapping.host_root, "mapped host root")?;
             let prefix = normalize_absolute_target(&mapping.target_prefix, self.target)?;
             if !prefixes.insert(normalize_name(&prefix)) {
-                return Err(Error::new(format!(
+                return Err(invalid_config(format!(
                     "duplicate mapped target prefix {:?}",
                     mapping.target_prefix
                 )));
@@ -623,8 +708,8 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Fails when a mapping prefix is invalid, or a matching path has unsafe
-    /// components.
+    /// Fails with [`ErrorKind::InvalidConfig`] when a mapping prefix is invalid, and
+    /// with [`ErrorKind::UnsupportedInput`] when a matching path has unsafe components.
     ///
     /// ```
     /// use libferry::{Config, Target, config::{ConfigPatch, PathMapping, Preset}};
@@ -633,10 +718,7 @@ impl Config {
     /// let cli = ConfigPatch {
     ///     target: Some(Target::LinuxX64),
     ///     output: Some("bundle".into()),
-    ///     path_mappings: Some(vec![PathMapping {
-    ///         target_prefix: "/opt/sdk".into(),
-    ///         host_root: host.clone(),
-    ///     }]),
+    ///     path_mappings: Some(vec![PathMapping::new("/opt/sdk", &host)]),
     ///     ..Default::default()
     /// };
     /// let config = Config::merge(&Preset::flat()?, None, cli, &host)?;
@@ -668,7 +750,8 @@ impl Config {
             {
                 continue;
             }
-            normalize_absolute_target(&path, self.target)?;
+            normalize_absolute_target(&path, self.target)
+                .map_err(|e| e.with_kind(ErrorKind::UnsupportedInput))?;
             if best
                 .as_ref()
                 .is_none_or(|(len, _)| prefix_parts.len() > *len)
@@ -696,7 +779,7 @@ fn normalize_absolute_target(path: &str, target: Target) -> Result<String> {
             // UNC requires at least server and share; device namespaces are not
             // ordinary absolute target paths.
             if unc.split('/').filter(|p| !p.is_empty()).count() < 2 {
-                return Err(Error::new(format!("invalid UNC target path {path:?}")));
+                return Err(invalid_config(format!("invalid UNC target path {path:?}")));
             }
             unc
         } else if normalized.as_bytes().get(1..3) == Some(b":/")
@@ -704,18 +787,18 @@ fn normalize_absolute_target(path: &str, target: Target) -> Result<String> {
         {
             &normalized[3..]
         } else {
-            return Err(Error::new(format!(
+            return Err(invalid_config(format!(
                 "expected Windows absolute target path, got {path:?}"
             )));
         }
     } else {
         normalized
             .strip_prefix('/')
-            .ok_or_else(|| Error::new(format!("expected absolute target path, got {path:?}")))?
+            .ok_or_else(|| invalid_config(format!("expected absolute target path, got {path:?}")))?
     };
     let body = body.trim_end_matches('/');
     if !body.is_empty() && !body.split('/').all(safe_component) {
-        return Err(Error::new(format!("invalid target path {path:?}")));
+        return Err(invalid_config(format!("invalid target path {path:?}")));
     }
     Ok(normalized.trim_end_matches('/').to_owned())
 }

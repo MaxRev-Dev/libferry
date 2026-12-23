@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "policy_version": 4,
+  "target": "osx-arm64",
+  "output_root": "/work/out-macho",
+  "config": {
+    "target": "osx-arm64",
+    "output": "/work/out-macho",
+    "seeds": [
+      {
+        "path": "/work/input/osx-fat/fixture",
+        "role": null,
+        "destination": null
+      }
+    ],
+    "search_roots": [
+      "/work/input/osx-fat"
+    ],
+    "redist_roots": [],
+    "path_mappings": [],
+    "executable_context": null,
+    "policy": {
+      "ids": [
+        "macos"
+      ],
+      "include": [],
+      "exclude": [],
+      "glibc_floor": "2.35",
+      "rules": [
+        {
+          "id": "macos:/usr/lib/",
+          "matcher": {
+            "path_prefix": "/usr/lib/"
+          },
+          "hard": false
+        },
+        {
+          "id": "macos:/System/Library/",
+          "matcher": {
+            "path_prefix": "/System/Library/"
+          },
+          "hard": false
+        }
+      ]
+    },
+    "rename": {
+      "mode": "suffix",
+      "suffix": "-vendor",
+      "keep": [
+        "libc*"
+      ]
+    },
+    "layout": {
+      "library_dir": ".",
+      "executable_dir": ".",
+      "plugin_dir": ".",
+      "data_dir": ".",
+      "macho_identity_style": "loader_relative"
+    },
+    "allow_pe_signature_loss": false,
+    "allow_macho_signature_loss": true,
+    "extras": []
+  },
+  "files": [
+    {
+      "source": "/work/input/osx-fat/fixture",
+      "sha256": "f702ade36468f101f8149d59ef45db86f4be454930bbcec37276d38c58336fbb",
+      "destination": "fixture",
+      "kind": "native",
+      "role": "executable",
+      "imports": [
+        {
+          "name": "/usr/lib/libSystem.B.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "macos:/usr/lib/"
+          }
+        },
+        {
+          "name": "@rpath/liba.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "liba-vendor.dylib"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "@rpath/liba.dylib",
+            "new_name": "@loader_path/liba-vendor.dylib",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": [],
+        "version_dependencies": [],
+        "select_slice": "arm64",
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": true,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/osx-fat/liba.dylib",
+      "sha256": "cc6a773663eea02261b4e08a31517310bba47c658653682ed224dab170369744",
+      "destination": "liba-vendor.dylib",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "/usr/lib/libSystem.B.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "macos:/usr/lib/"
+          }
+        },
+        {
+          "name": "@rpath/libb.1.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libb-vendor.1.dylib"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "@rpath/libb.1.dylib",
+            "new_name": "@loader_path/libb-vendor.1.dylib",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": "@loader_path/liba-vendor.dylib",
+        "lookup_paths": [],
+        "version_dependencies": [],
+        "select_slice": "arm64",
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": true,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/osx-fat/libb.1.dylib",
+      "sha256": "89892e86eb92ed5a734e14bc918b39b865696e236bdf4831a8ea9c0662e600b5",
+      "destination": "libb-vendor.1.dylib",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "/usr/lib/libSystem.B.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "macos:/usr/lib/"
+          }
+        },
+        {
+          "name": "@rpath/libc-fixture.1.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libc-fixture.1.dylib"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "@rpath/libc-fixture.1.dylib",
+            "new_name": "@loader_path/libc-fixture.1.dylib",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": "@loader_path/libb-vendor.1.dylib",
+        "lookup_paths": [],
+        "version_dependencies": [],
+        "select_slice": "arm64",
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": true,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/osx-fat/libc-fixture.1.dylib",
+      "sha256": "63df8d5d30c2d661c8585c50dd2fedc440f47b1f890246d27e64dea1af85b98b",
+      "destination": "libc-fixture.1.dylib",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "/usr/lib/libSystem.B.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "macos:/usr/lib/"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [],
+        "self_identity": "@loader_path/libc-fixture.1.dylib",
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": "arm64",
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": true,
+      "replaces_macho_signature": false
+    }
+  ],
+  "warnings": []
+}

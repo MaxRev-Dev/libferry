@@ -1,9 +1,9 @@
 //! PE inspection, editing and verification.
 
-use super::{apply_name_edits, binary_error, configure_lief_logging};
-use crate::model::{
-    Abi, Architecture, BinaryFormat, BinaryMetadata, Edits, Error, FileRole, Import, ImportKind,
-    Result, SignatureState, Target,
+use super::{apply_name_edits, binary_error, binary_io_error, configure_lief_logging, parse_error};
+use crate::{
+    backend::{BinaryMetadata, Import, SignatureState},
+    model::{Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target},
 };
 use lief::{generic::Symbol, pe};
 use std::{fs, path::Path};
@@ -14,7 +14,7 @@ pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
     let binary = pe::Binary::parse(path)
-        .ok_or_else(|| binary_error(path, target, "cannot parse PE binary"))?;
+        .ok_or_else(|| parse_error(path, target, "cannot parse PE binary"))?;
     let machine = binary.header().machine();
     // ARM64EC images use the x64 machine type but do not run on x64 Windows.
     if machine == pe::headers::MachineType::AMD64 && crate::pe_edit::is_hybrid(&binary) {
@@ -42,7 +42,7 @@ pub(crate) fn parse_pe(path: &Path, target: Target) -> Result<pe::Binary> {
         ));
     }
     let len = fs::metadata(path)
-        .map_err(|e| binary_error(path, target, e.to_string()))?
+        .map_err(|e| binary_io_error(path, target, "", e))?
         .len();
     if binary
         .sections()
@@ -282,7 +282,7 @@ pub(super) fn edit_pe(path: &Path, target: Target, edits: &Edits) -> Result<()> 
     };
     let mut bytes = bin.write_to_bytes_with_config(config);
     crate::pe_edit::checksum(&mut bytes)?;
-    fs::write(path, bytes).map_err(|e| binary_error(path, target, e.to_string()))?;
+    fs::write(path, bytes).map_err(|e| binary_io_error(path, target, "", e))?;
     apply_name_edits(&mut expected, &long)?;
     verify_pe(path, target, &expected, &exports, &iat)?;
     Ok(())

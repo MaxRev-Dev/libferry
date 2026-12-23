@@ -1,13 +1,13 @@
 //! Mach-O inspection, editing and verification.
 
-use super::{apply_name_edits, binary_error, configure_lief_logging, write_lief_result};
+use super::{
+    apply_name_edits, binary_error, binary_io_error, configure_lief_logging, parse_error,
+    write_lief_result,
+};
 use crate::{
-    SigningBackend,
-    model::{
-        Abi, Architecture, BinaryFormat, BinaryMetadata, Edits, Error, FileRole, Import,
-        ImportKind, Result, SignatureState, Target,
-    },
-    sign::AppleSigner,
+    backend::{BinaryMetadata, Import, SignatureState},
+    model::{Abi, Architecture, BinaryFormat, Edits, Error, FileRole, ImportKind, Result, Target},
+    sign::{AppleSigner, SigningBackend},
 };
 use lief::{
     generic::Symbol,
@@ -27,7 +27,7 @@ pub(super) fn parse_macho(
         return Err(binary_error(path, target, "LIEF requires a UTF-8 path"));
     }
     let fat = macho::FatBinary::parse(path)
-        .ok_or_else(|| binary_error(path, target, "cannot parse Mach-O"))?;
+        .ok_or_else(|| parse_error(path, target, "cannot parse Mach-O"))?;
     let cpu = match target.architecture() {
         Architecture::X64 => macho::header::CpuType::X86_64,
         Architecture::Arm64 => macho::header::CpuType::ARM64,
@@ -46,7 +46,7 @@ pub(super) fn parse_macho(
         ));
     }
     let len = fs::metadata(path)
-        .map_err(|e| binary_error(path, target, e.to_string()))?
+        .map_err(|e| binary_io_error(path, target, "", e))?
         .len();
     if binary.segments().any(|s| {
         binary
@@ -66,7 +66,7 @@ fn binary_is_fat(path: &Path) -> Result<bool> {
     let mut magic = [0; 4];
     fs::File::open(path)
         .and_then(|mut f| f.read_exact(&mut magic))
-        .map_err(|e| Error::new(format!("read Mach-O header: {e}")))?;
+        .map_err(|e| Error::io(format!("read Mach-O header: {e}"), e))?;
     Ok(matches!(
         magic,
         [0xca, 0xfe, 0xba, 0xbe]
@@ -141,7 +141,7 @@ pub(super) fn inspect_macho(
     } else {
         match AppleSigner.verify(path) {
             Ok(()) => (SignatureState::Valid, None),
-            Err(error) => (SignatureState::Invalid, Some(error.0.message)),
+            Err(error) => (SignatureState::Invalid, Some(error.diagnostic.message)),
         }
     };
     Ok(BinaryMetadata {

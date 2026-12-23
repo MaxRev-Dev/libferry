@@ -4,10 +4,10 @@ use std::{
     process::Command,
 };
 
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, PathMapping, Preset, Seed};
-use libferry::model::{DependencyResolution, Edits};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::{EditingBackend, LiefBackend};
+use crate::config::{ConfigPatch, PathMapping, Preset, Seed};
+use crate::model::{DependencyResolution, Edits};
+use crate::{Config, ErrorKind, Target, apply, check, plan};
 use lief::elf::{
     self,
     dynamic::{Entries, Rpath, RunPath, Tag},
@@ -104,7 +104,7 @@ fn set_paths(path: &Path, inherited: bool, paths: &str) {
 
 #[test]
 fn elf_soname_distinguishes_interpreted_library_from_pie() {
-    use libferry::model::FileRole;
+    use crate::model::FileRole;
     use lief::elf::dynamic::SharedObject;
     let ws = Workspace::new(Target::LinuxArm64, "fixture");
     let path = ws.input("fixture");
@@ -178,8 +178,13 @@ fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
         // Nothing is searched, not even the current directory.
         let roots = std::mem::take(&mut ws.config.search_roots);
         let error = plan(&ws.config).unwrap_err();
-        assert!(error.0.message.contains("required dependency not found"));
-        assert!(error.0.attempted_paths.is_empty());
+        assert!(
+            error
+                .diagnostic
+                .message
+                .contains("required dependency not found")
+        );
+        assert!(error.diagnostic.attempted_paths.is_empty());
         ws.config.search_roots = roots;
 
         let p = plan(&ws.config).unwrap();
@@ -189,7 +194,7 @@ fn empty_search_path_entries_are_skipped_with_a_warning_and_dropped() {
             .filter(|w| w.message.contains("empty ELF search path entry"))
             .collect();
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].severity, libferry::model::Severity::Warning);
+        assert_eq!(warnings[0].severity, crate::model::Severity::Warning);
         assert_eq!(warnings[0].binary, Some(ws.input("liba.so")));
 
         apply(&p).unwrap();
@@ -312,7 +317,8 @@ fn rejects_target_floor_missing_and_conflicting_sources() {
     assert!(plan(&ws.config).is_err());
     ws.config.target = Target::LinuxArm64;
     ws.config.policy.glibc_floor = "2.16".into();
-    assert!(plan(&ws.config).is_err());
+    let error = plan(&ws.config).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PolicyViolation, "{error}");
     ws.config.policy.glibc_floor = "2.35".into();
     let other = ws.root.join("other");
     fs::create_dir(&other).unwrap();
@@ -326,7 +332,10 @@ fn rejects_target_floor_missing_and_conflicting_sources() {
     ws.config.seeds.pop();
     fs::remove_file(ws.input("libc-fixture.so.1")).unwrap();
     let error = plan(&ws.config).unwrap_err();
-    assert_eq!(error.0.dependency.as_deref(), Some("libc-fixture.so.1"));
+    assert_eq!(
+        error.diagnostic.dependency.as_deref(),
+        Some("libc-fixture.so.1")
+    );
 }
 
 #[test]
@@ -378,6 +387,36 @@ fn soft_system_exclusion_warns_about_local_candidate() {
 }
 
 #[test]
+fn two_files_for_one_library_name_are_a_conflict() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    let other = ws.root.join("other");
+    fs::create_dir(&other).unwrap();
+    let name = "libc-fixture.so.1";
+    fs::copy(ws.input(name), other.join(name)).unwrap();
+    // This importer finds the copy, and the other one the original.
+    let mut importer = elf::Binary::parse(ws.input("liba.so")).unwrap();
+    importer.add_library(name);
+    importer.write(ws.input("liba.so"));
+    set_paths(&ws.input("liba.so"), false, "$ORIGIN/../other");
+    let error = plan(&ws.config).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Conflict, "{error}");
+    assert!(
+        error.to_string().contains("conflicting resolutions"),
+        "{error}"
+    );
+}
+
+#[test]
+fn unsafe_planned_search_path_is_an_invalid_plan() {
+    let ws = Workspace::new(Target::LinuxArm64, "liba.so");
+    let mut p = plan(&ws.config).unwrap();
+    p.files[0].edits.lookup_paths = Some(vec!["$ORIGIN/..".into()]);
+    let error = apply(&p).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidPlan, "{error}");
+    assert!(error.to_string().contains("escapes bundle"), "{error}");
+}
+
+#[test]
 fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_sources() {
     let ws = Workspace::new(Target::LinuxArm64, "liba.so");
     let p = plan(&ws.config).unwrap();
@@ -408,10 +447,10 @@ fn apply_refuses_stale_unsafe_existing_and_unverifiable_edit_without_mutating_so
     unsupported.files[0]
         .edits
         .imports
-        .push(libferry::model::ImportRename {
+        .push(crate::model::ImportRename {
             old_name: "does-not-exist.so".into(),
             new_name: "new.so".into(),
-            kind: libferry::model::ImportKind::Normal,
+            kind: crate::model::ImportKind::Normal,
         });
     let error = apply(&unsupported).unwrap_err().to_string();
     assert!(error.contains("binary: liba.so"), "{error}");
@@ -601,7 +640,7 @@ fn glibc_policy_is_architecture_aware_within_reviewed_floor() {
 
 #[test]
 fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
-    use libferry::config::RenameMode;
+    use crate::config::RenameMode;
     let mut ws = Workspace::new(Target::LinuxArm64, "fixture");
     ws.config.rename.mode = RenameMode::Suffix;
     ws.config.rename.suffix = Some("-test".into());
@@ -624,7 +663,7 @@ fn read_only_inputs_can_be_staged_and_edited_without_changing_sources() {
             .permissions();
         assert!(!permissions.readonly());
         #[cfg(unix)]
-        if file.role == libferry::model::FileRole::Executable {
+        if file.role == crate::model::FileRole::Executable {
             use std::os::unix::fs::PermissionsExt;
             assert_ne!(permissions.mode() & 0o100, 0);
         }
@@ -692,7 +731,7 @@ fn elf_musl_detection_does_not_reject_unrelated_names() {
 
 #[test]
 fn data_directory_expands_and_checks_nested_files() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir_all(data.join("nested")).unwrap();
@@ -736,7 +775,7 @@ fn data_directory_expands_and_checks_nested_files() {
 
 #[test]
 fn data_directory_rejects_collisions_and_unsafe_names() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir(&data).unwrap();
@@ -768,7 +807,7 @@ fn data_directory_rejects_collisions_and_unsafe_names() {
 #[cfg(unix)]
 #[test]
 fn data_directory_rejects_symlinks_with_path() {
-    use libferry::config::{Extra, ExtraKind};
+    use crate::config::{Extra, ExtraKind};
     let mut ws = Workspace::new(Target::LinuxX64, "fixture");
     let data = ws.root.join("data");
     fs::create_dir(&data).unwrap();
@@ -809,7 +848,7 @@ fn origin_follows_symlinked_executables_but_not_libraries() {
         // library from the path it was opened by.
         ws.config.seeds[0].path = link.join("liba.so");
         let error = plan(&ws.config).unwrap_err();
-        assert_eq!(error.0.attempted_paths, [link.join("libb.so.1")]);
+        assert_eq!(error.diagnostic.attempted_paths, [link.join("libb.so.1")]);
         ws.config.seeds[0].path = link.join("fixture");
         assert_eq!(plan(&ws.config).unwrap().files.len(), 4);
     }

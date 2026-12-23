@@ -137,47 +137,42 @@ fn configuration(
             Preset::from_toml(&text)?
         }
     };
+    let mut rename = RenamePatch {
+        mode: settings
+            .rename
+            .map(Into::into)
+            .or_else(|| settings.suffix.as_ref().map(|_| RenameMode::Suffix)),
+        suffix: settings.suffix,
+        ..Default::default()
+    };
+    if !settings.keep.is_empty() {
+        rename.keep = Some(settings.keep);
+    }
     Config::merge(
         &preset,
         file,
         ConfigPatch {
             target: settings.target,
             output: settings.output,
-            seeds: (!seeds.is_empty()).then(|| {
-                seeds
-                    .into_iter()
-                    .map(|path| Seed {
-                        path,
-                        role: None,
-                        destination: None,
-                    })
-                    .collect()
-            }),
+            seeds: (!seeds.is_empty()).then(|| seeds.into_iter().map(Seed::new).collect()),
             search_roots: (!roots.is_empty()).then_some(roots),
             redist_roots: (!redist_roots.is_empty()).then_some(redist_roots),
             allow_pe_signature_loss: allow_pe_signature_loss.then_some(true),
             allow_macho_signature_loss: allow_macho_signature_loss.then_some(true),
             omit_executable_search_path: settings.omit_executable_search_path.then_some(true),
-            rename: Some(RenamePatch {
-                mode: settings
-                    .rename
-                    .map(Into::into)
-                    .or_else(|| settings.suffix.as_ref().map(|_| RenameMode::Suffix)),
-                suffix: settings.suffix,
-                keep: (!settings.keep.is_empty()).then_some(settings.keep),
-            }),
+            rename: Some(rename),
             ..Default::default()
         },
         &cwd,
     )
 }
 
-fn finding(diagnostic: Diagnostic) {
+fn finding(diagnostic: &Diagnostic) {
     let label = match diagnostic.severity {
         Severity::Warning => "warning",
         Severity::Error => "error",
     };
-    eprintln!("{label}: {}", Error(diagnostic));
+    eprintln!("{label}: {diagnostic}");
 }
 
 fn read_plan(path: &Path) -> Result<Plan> {
@@ -223,7 +218,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                 .map_err(|e| operation(Error::new(format!("current directory: {e}"))))?
                 .join(plan_file);
             plan.save(&path).map_err(operation)?;
-            for warning in plan.warnings {
+            for warning in &plan.warnings {
                 finding(warning);
             }
             println!(
@@ -269,7 +264,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
         Commands::Apply { plan_file } => {
             let plan = read_plan(&plan_file).map_err(operation)?;
             for warning in &plan.warnings {
-                finding(warning.clone());
+                finding(warning);
             }
             apply(&plan).map_err(operation)?;
             println!(
@@ -295,7 +290,7 @@ fn run(command: Commands) -> std::result::Result<ExitCode, (u8, Error)> {
                     .filter(|f| f.severity == Severity::Error)
                     .count();
                 let warnings = report.findings.len() - errors;
-                for item in report.findings {
+                for item in &report.findings {
                     finding(item);
                 }
                 if success {

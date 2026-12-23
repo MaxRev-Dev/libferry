@@ -24,11 +24,7 @@
 //! let cli = ConfigPatch {
 //!     target: Some(Target::LinuxX64),
 //!     output: Some("bundle".into()),
-//!     seeds: Some(vec![Seed {
-//!         path: "build/libapp.so".into(),
-//!         role: None,
-//!         destination: None,
-//!     }]),
+//!     seeds: Some(vec![Seed::new("build/libapp.so")]),
 //!     search_roots: Some(vec!["sysroot/lib".into()]),
 //!     ..Default::default()
 //! };
@@ -49,11 +45,23 @@
 //! target system provides. Its data is compiled into the crate. An excluded
 //! library is assumed to exist on the target.
 //!
+//! # Errors
+//!
+//! [`Error::kind`] says what went wrong, for example [`ErrorKind::MissingDependency`] or
+//! [`ErrorKind::ChangedInput`]. [`Error::diagnostic`] has the message and the files
+//! concerned.
+//!
+//! # Running it in an application
+//!
+//! All calls block while they read, copy and edit files. In async code, run them on a
+//! thread for blocking work. The first call turns off the logging of LIEF, the library
+//! that reads the binaries, for the whole process.
+//!
 //! # Limits
 //!
 //! - Targets are `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64`
-//!   and `win-arm64`. Linux means glibc. `win-arm64` has not been run on real
-//!   Windows ARM hardware yet.
+//!   and `win-arm64`. Linux means glibc. `win-arm64` is tested on Windows on Arm
+//!   with small sample DLLs, not with a large library set.
 //! - Analysis is static. Libraries loaded by name at run time must be listed as
 //!   seeds or plugin extras.
 //! - PE native files must share one directory. Managed and ARM64EC files are
@@ -66,23 +74,30 @@
 //!
 //! # Stability
 //!
-//! The crate is before 1.0. The API may change.
+//! The crate is before 1.0. The API may change. Types marked `#[non_exhaustive]` can get
+//! fields and variants in any release. The patches in [`config`] can too, so end their
+//! literals with `..Default::default()`.
 
 mod apply;
+mod backend;
 mod check;
 mod pe_edit;
 mod plan;
 mod resolve;
+mod sign;
+#[cfg(test)]
+mod tests;
 
-pub mod backend;
+/// Compiles the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 pub mod config;
 pub mod model;
-pub mod sign;
 
-pub use backend::EditingBackend;
 pub use config::Config;
-pub use model::{CheckReport, Error, Plan, Result, Target};
-pub use sign::SigningBackend;
+pub use model::{CheckReport, Error, ErrorKind, Plan, Result, Target};
 
 pub use apply::apply;
 pub use check::check;

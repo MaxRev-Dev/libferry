@@ -3,7 +3,8 @@
 use super::push_unique;
 use crate::{
     Config,
-    model::{BinaryMetadata, Error, Result},
+    backend::BinaryMetadata,
+    model::{Error, ErrorKind, Result},
 };
 use std::path::{Path, PathBuf};
 
@@ -65,7 +66,8 @@ pub(super) fn candidates(
         // Direct paths bypass directory searching.
         return Ok(expand(config, importer, dependency)?.into_iter().collect());
     }
-    crate::model::validate_relative_path(dependency, false)?;
+    crate::model::validate_relative_path(dependency, false)
+        .map_err(|e| e.with_kind(ErrorKind::UnsupportedInput))?;
     let mut paths = Vec::new();
     if let Some(runpath) = &metadata.runpath {
         // An object's own RUNPATH suppresses inherited RPATH for its

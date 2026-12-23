@@ -1,7 +1,7 @@
-use libferry::backend::LiefBackend;
-use libferry::config::{ConfigPatch, Preset, RenameMode, Seed};
-use libferry::model::{PeEditBackend, SignatureState};
-use libferry::{Config, EditingBackend, Target, apply, check, plan};
+use crate::backend::{EditingBackend, LiefBackend, SignatureState};
+use crate::config::{ConfigPatch, Preset, RenameMode, Seed};
+use crate::model::PeEditBackend;
+use crate::{Config, Target, apply, check, plan};
 use std::path::PathBuf;
 
 fn gdal_version() -> String {
@@ -94,7 +94,7 @@ fn cached_gdal_closures_for_all_rids() {
                 let error = plan(&config).unwrap_err();
                 assert_eq!(
                     error
-                        .0
+                        .diagnostic
                         .dependency
                         .as_deref()
                         .map(str::to_ascii_lowercase)

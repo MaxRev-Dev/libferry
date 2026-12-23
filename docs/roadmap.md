@@ -11,4 +11,3 @@ This is a direction, not a promise.
 ## Later
 
 - musl Linux (Alpine), if there is demand.
-- Publishing to crates.io once the Rust API has settled.

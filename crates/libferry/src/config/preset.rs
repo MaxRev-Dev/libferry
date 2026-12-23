@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Layout, PolicyPatch, RenamePatch};
-use crate::model::{Error, Result, SchemaVersion, Target};
+use super::{ConfigVersion, Layout, PolicyPatch, RenamePatch};
+use crate::model::{Result, Target, invalid_config};
 
 /// Settings of a preset for one target.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PresetTarget {
     /// Bundle directories. All four are required.
     pub layout: Layout,
@@ -21,9 +22,9 @@ pub struct PresetTarget {
 /// A preset's literal layouts and policy selections, keyed by allowed RID.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Preset {
-    /// Must be 1.
-    pub schema_version: SchemaVersion,
+    schema_version: ConfigVersion,
     /// Renaming defaults for all targets.
     #[serde(default)]
     pub rename: RenamePatch,
@@ -54,7 +55,7 @@ impl Preset {
     /// # Ok::<(), libferry::Error>(())
     /// ```
     pub fn from_toml(text: &str) -> Result<Self> {
-        toml::from_str(text).map_err(|e| Error::new(format!("parse preset: {e}")))
+        toml::from_str(text).map_err(|e| invalid_config(format!("parse preset: {e}")))
     }
 
     /// The shipped `flat` preset: every file in the output root, no renaming.

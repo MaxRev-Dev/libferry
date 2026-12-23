@@ -1,0 +1,519 @@
+{
+  "schema_version": 1,
+  "policy_version": 4,
+  "target": "linux-arm64",
+  "output_root": "/work/out",
+  "config": {
+    "target": "linux-arm64",
+    "output": "/work/out",
+    "seeds": [
+      {
+        "path": "/work/in/seed0",
+        "role": null,
+        "destination": null
+      },
+      {
+        "path": "/work/in/seed1",
+        "role": "library",
+        "destination": "seed1"
+      },
+      {
+        "path": "/work/in/seed2",
+        "role": "executable",
+        "destination": "seed2"
+      },
+      {
+        "path": "/work/in/seed3",
+        "role": "plugin",
+        "destination": "seed3"
+      }
+    ],
+    "search_roots": [
+      "/work/in"
+    ],
+    "redist_roots": [],
+    "path_mappings": [
+      {
+        "target_prefix": "/opt/vendor",
+        "host_root": "/work/sysroot"
+      }
+    ],
+    "executable_context": "/work/in/program",
+    "policy": {
+      "ids": [],
+      "include": [
+        "libz.so.1"
+      ],
+      "exclude": [
+        "libgomp.so.1"
+      ],
+      "glibc_floor": "2.35",
+      "rules": [
+        {
+          "id": "linux-gnu:libc.so.*",
+          "matcher": {
+            "basename": "libc.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libm.so.*",
+          "matcher": {
+            "basename": "libm.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libmvec.so.*",
+          "matcher": {
+            "basename": "libmvec.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libpthread.so.*",
+          "matcher": {
+            "basename": "libpthread.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libdl.so.*",
+          "matcher": {
+            "basename": "libdl.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:librt.so.*",
+          "matcher": {
+            "basename": "librt.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libanl.so.*",
+          "matcher": {
+            "basename": "libanl.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libutil.so.*",
+          "matcher": {
+            "basename": "libutil.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libresolv.so.*",
+          "matcher": {
+            "basename": "libresolv.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libnsl.so.1",
+          "matcher": {
+            "basename": "libnsl.so.1"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libnss_*.so.*",
+          "matcher": {
+            "basename": "libnss_*.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libthread_db.so.*",
+          "matcher": {
+            "basename": "libthread_db.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:ld-linux*.so.*",
+          "matcher": {
+            "basename": "ld-linux*.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:ld.so.*",
+          "matcher": {
+            "basename": "ld.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libc.so",
+          "matcher": {
+            "basename": "libc.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libm.so",
+          "matcher": {
+            "basename": "libm.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libmvec.so",
+          "matcher": {
+            "basename": "libmvec.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libpthread.so",
+          "matcher": {
+            "basename": "libpthread.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libdl.so",
+          "matcher": {
+            "basename": "libdl.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:librt.so",
+          "matcher": {
+            "basename": "librt.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libanl.so",
+          "matcher": {
+            "basename": "libanl.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libutil.so",
+          "matcher": {
+            "basename": "libutil.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libresolv.so",
+          "matcher": {
+            "basename": "libresolv.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libnss_*.so",
+          "matcher": {
+            "basename": "libnss_*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libthread_db.so",
+          "matcher": {
+            "basename": "libthread_db.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:ld-linux*.so",
+          "matcher": {
+            "basename": "ld-linux*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:ld.so",
+          "matcher": {
+            "basename": "ld.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libc-2.*.so",
+          "matcher": {
+            "basename": "libc-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libm-2.*.so",
+          "matcher": {
+            "basename": "libm-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libmvec-2.*.so",
+          "matcher": {
+            "basename": "libmvec-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libpthread-2.*.so",
+          "matcher": {
+            "basename": "libpthread-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libdl-2.*.so",
+          "matcher": {
+            "basename": "libdl-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:librt-2.*.so",
+          "matcher": {
+            "basename": "librt-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libanl-2.*.so",
+          "matcher": {
+            "basename": "libanl-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libutil-2.*.so",
+          "matcher": {
+            "basename": "libutil-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libresolv-2.*.so",
+          "matcher": {
+            "basename": "libresolv-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libnsl-2.*.so",
+          "matcher": {
+            "basename": "libnsl-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libnss_*-2.*.so",
+          "matcher": {
+            "basename": "libnss_*-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libthread_db-1.*.so",
+          "matcher": {
+            "basename": "libthread_db-1.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:ld-2.*.so",
+          "matcher": {
+            "basename": "ld-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libcidn.so.*",
+          "matcher": {
+            "basename": "libcidn.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libcidn.so",
+          "matcher": {
+            "basename": "libcidn.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libcidn-2.*.so",
+          "matcher": {
+            "basename": "libcidn-2.*.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libBrokenLocale.so.*",
+          "matcher": {
+            "basename": "libBrokenLocale.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libc_malloc_debug.so.*",
+          "matcher": {
+            "basename": "libc_malloc_debug.so.*"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libmemusage.so",
+          "matcher": {
+            "basename": "libmemusage.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libpcprofile.so",
+          "matcher": {
+            "basename": "libpcprofile.so"
+          },
+          "hard": true
+        },
+        {
+          "id": "linux-gnu:libSegFault.so",
+          "matcher": {
+            "basename": "libSegFault.so"
+          },
+          "hard": true
+        }
+      ]
+    },
+    "rename": {
+      "mode": "suffix",
+      "suffix": "-vendor",
+      "keep": [
+        "libb*"
+      ]
+    },
+    "layout": {
+      "library_dir": ".",
+      "executable_dir": ".",
+      "plugin_dir": ".",
+      "data_dir": ".",
+      "macho_identity_style": "loader_relative"
+    },
+    "allow_pe_signature_loss": false,
+    "allow_macho_signature_loss": false,
+    "extras": [
+      {
+        "source": "/work/in/plugin.so",
+        "kind": "plugin",
+        "destination": "plugin.so"
+      },
+      {
+        "source": "/work/in/note.txt",
+        "kind": "data",
+        "destination": "note.txt"
+      }
+    ]
+  },
+  "files": [
+    {
+      "source": "/work/in/liba.so",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "liba.so",
+      "kind": "native",
+      "role": "library",
+      "imports": [],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/note.txt",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "note.txt",
+      "kind": "data",
+      "role": "data",
+      "imports": [],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/plugin.so",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "plugin.so",
+      "kind": "native",
+      "role": "plugin",
+      "imports": [],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/in/program",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "program",
+      "kind": "native",
+      "role": "executable",
+      "imports": [],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    }
+  ],
+  "warnings": [
+    {
+      "severity": "warning",
+      "message": "a",
+      "target": "linux-arm64",
+      "binary": "/work/in/plugin.so",
+      "dependency": "liba.so",
+      "attempted_paths": [
+        "/work/in/liba.so"
+      ]
+    },
+    {
+      "severity": "error",
+      "message": "b",
+      "target": "linux-arm64",
+      "binary": "/work/in/plugin.so",
+      "dependency": "liba.so",
+      "attempted_paths": [
+        "/work/in/liba.so"
+      ]
+    }
+  ]
+}

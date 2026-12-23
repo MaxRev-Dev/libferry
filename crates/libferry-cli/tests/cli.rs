@@ -67,7 +67,7 @@ fn cli_workflow_is_deterministic_and_standalone() {
         .success()
     );
     let mut saved = libferry::Plan::from_json(&fs::read_to_string(&p1).unwrap()).unwrap();
-    let mut warning = libferry::Error::new("planned warning for test").0;
+    let mut warning = libferry::Error::new("planned warning for test").into_diagnostic();
     warning.severity = libferry::model::Severity::Warning;
     saved.warnings.push(warning);
     fs::write(&p1, saved.to_json().unwrap()).unwrap();

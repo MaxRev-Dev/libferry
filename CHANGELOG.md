@@ -4,6 +4,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `Error::kind` tells failures apart, such as invalid settings, a missing dependency, a
+  changed input, an unsupported edit or an I/O error. `Error::io_kind` gives the kind of
+  the I/O error, and `source` the error itself.
+- `Seed::new`, `Extra::new` and `PathMapping::new`.
+- `Hash` for `Target` and the other small enums.
+- License files, a README and package details for both crates.
+
+### Fixed
+
+- `Plan::save` accepts a file name without a folder, such as `plan.json`.
+- `plan` reports an error instead of panicking if an input is replaced while planning.
+- The error for a file that cannot be read says why, for example "Permission denied",
+  instead of "cannot parse ELF binary".
+- The error for a library that is a symbolic link to a missing file says so and names
+  the link.
+- The error for an output or plan path that ends in `..` no longer blames the encoding
+  of the file name.
+
+### Breaking for Rust users
+
+The command line options and the saved plan format are unchanged.
+
+- The modules `backend` and `sign` are private, and so are `BinaryMetadata`, `Import`,
+  `SignatureState` and `Plan::new`. Use `plan`, `apply` and `check`.
+- `SchemaVersion` and `SCHEMA_VERSION` are gone. Configs have a `ConfigVersion` and plans
+  a `PlanVersion`. `Preset` no longer shows its version.
+- `Error` has no public field and no serde support. Use `Error::diagnostic` or
+  `Error::into_diagnostic`. `Diagnostic` can be printed and serialized.
+- Most public types are `#[non_exhaustive]`. Use the new constructors instead of struct
+  literals, and add a `_` arm when you match an enum. `ConfigPatch`, `RenamePatch`,
+  `LayoutPatch` and `PolicyPatch` can still be written with `..Default::default()`.
+  `FileKind` and `Severity` can still be matched without a `_` arm.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -11,9 +46,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--omit-executable-search-path`, or `omit_executable_search_path` in the config
   file, leaves programs without a library search path (`RUNPATH` on Linux,
   `LC_RPATH` on macOS). Use it when programs are copied away from their libraries,
-  and supply the library folder when starting them. On macOS, programs in another
-  folder than their libraries also need `macho_identity_style = "rpath"`. The
-  default is unchanged.
+  and supply the library folder when starting them. On macOS, programs whose
+  libraries are not in or below their own folder also need
+  `macho_identity_style = "rpath"`. The default is unchanged.
 
 ## [0.2.0] - 2026-12-22
 

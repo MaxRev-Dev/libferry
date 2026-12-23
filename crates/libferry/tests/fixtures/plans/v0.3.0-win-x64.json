@@ -1,0 +1,602 @@
+{
+  "schema_version": 1,
+  "policy_version": 4,
+  "target": "win-x64",
+  "output_root": "/work/out-pe",
+  "config": {
+    "target": "win-x64",
+    "output": "/work/out-pe",
+    "seeds": [
+      {
+        "path": "/work/input/win-x64/a.dll",
+        "role": null,
+        "destination": null
+      },
+      {
+        "path": "/work/input/win-x64/fixture.exe",
+        "role": null,
+        "destination": null
+      }
+    ],
+    "search_roots": [
+      "/work/input/win-x64"
+    ],
+    "redist_roots": [],
+    "path_mappings": [],
+    "executable_context": null,
+    "policy": {
+      "ids": [],
+      "include": [],
+      "exclude": [],
+      "glibc_floor": "2.35",
+      "rules": [
+        {
+          "id": "windows:api-ms-win-*.dll",
+          "matcher": {
+            "basename": "api-ms-win-*.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ext-ms-*.dll",
+          "matcher": {
+            "basename": "ext-ms-*.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ucrtbase.dll",
+          "matcher": {
+            "basename": "ucrtbase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:kernel32.dll",
+          "matcher": {
+            "basename": "kernel32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:kernelbase.dll",
+          "matcher": {
+            "basename": "kernelbase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ntdll.dll",
+          "matcher": {
+            "basename": "ntdll.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:advapi32.dll",
+          "matcher": {
+            "basename": "advapi32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:combase.dll",
+          "matcher": {
+            "basename": "combase.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:gdi32.dll",
+          "matcher": {
+            "basename": "gdi32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:gdi32full.dll",
+          "matcher": {
+            "basename": "gdi32full.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:user32.dll",
+          "matcher": {
+            "basename": "user32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:win32u.dll",
+          "matcher": {
+            "basename": "win32u.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ole32.dll",
+          "matcher": {
+            "basename": "ole32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:oleaut32.dll",
+          "matcher": {
+            "basename": "oleaut32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:rpcrt4.dll",
+          "matcher": {
+            "basename": "rpcrt4.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msvcrt.dll",
+          "matcher": {
+            "basename": "msvcrt.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:sechost.dll",
+          "matcher": {
+            "basename": "sechost.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:shell32.dll",
+          "matcher": {
+            "basename": "shell32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:shlwapi.dll",
+          "matcher": {
+            "basename": "shlwapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:ws2_32.dll",
+          "matcher": {
+            "basename": "ws2_32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:bcrypt.dll",
+          "matcher": {
+            "basename": "bcrypt.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:imm32.dll",
+          "matcher": {
+            "basename": "imm32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:clbcatq.dll",
+          "matcher": {
+            "basename": "clbcatq.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:psapi.dll",
+          "matcher": {
+            "basename": "psapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:comdlg32.dll",
+          "matcher": {
+            "basename": "comdlg32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:crypt32.dll",
+          "matcher": {
+            "basename": "crypt32.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:difxapi.dll",
+          "matcher": {
+            "basename": "difxapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msctf.dll",
+          "matcher": {
+            "basename": "msctf.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:msvcp_win.dll",
+          "matcher": {
+            "basename": "msvcp_win.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:normaliz.dll",
+          "matcher": {
+            "basename": "normaliz.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:nsi.dll",
+          "matcher": {
+            "basename": "nsi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:profapi.dll",
+          "matcher": {
+            "basename": "profapi.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:version.dll",
+          "matcher": {
+            "basename": "version.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:wintrust.dll",
+          "matcher": {
+            "basename": "wintrust.dll"
+          },
+          "hard": true
+        },
+        {
+          "id": "windows:wldap32.dll",
+          "matcher": {
+            "basename": "wldap32.dll"
+          },
+          "hard": true
+        }
+      ]
+    },
+    "rename": {
+      "mode": "suffix",
+      "suffix": "-vendor-long-name",
+      "keep": []
+    },
+    "layout": {
+      "library_dir": ".",
+      "executable_dir": ".",
+      "plugin_dir": ".",
+      "data_dir": ".",
+      "macho_identity_style": "loader_relative"
+    },
+    "allow_pe_signature_loss": false,
+    "allow_macho_signature_loss": false,
+    "extras": []
+  },
+  "files": [
+    {
+      "source": "/work/input/win-x64/a.dll",
+      "sha256": "b93c0bb7c0976f310a738065d10608a1051d971ae296178d3e6aa88b9d56cf90",
+      "destination": "a.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "KERNEL32.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:kernel32.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-heap-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-runtime-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-stdio-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-string-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "b-dependency.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "b-dependency-vendor-long-name.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "b-dependency.dll",
+            "new_name": "b-dependency-vendor-long-name.dll",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "appended_section",
+        "pe_fallback_reason": "longer names do not fit in place"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/win-x64/b-dependency.dll",
+      "sha256": "6cb1252faa38a3a1f5f79125f9e0fc438d01474b9758e66ccdac78b49121ef1f",
+      "destination": "b-dependency-vendor-long-name.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "KERNEL32.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:kernel32.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-heap-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-runtime-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-stdio-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-string-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "c-dependency.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "c-dependency-vendor-long-name.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "c-dependency.dll",
+            "new_name": "c-dependency-vendor-long-name.dll",
+            "kind": "normal"
+          }
+        ],
+        "self_identity": "b-dependency-vendor-long-name.dll",
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "appended_section",
+        "pe_fallback_reason": "longer names do not fit in place"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/win-x64/c-dependency.dll",
+      "sha256": "d386e528a36556a566fa417f06f323c0b60f210e5723b87c15b9702a9a0c97bd",
+      "destination": "c-dependency-vendor-long-name.dll",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "KERNEL32.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:kernel32.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-heap-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-runtime-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-stdio-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-string-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [],
+        "self_identity": "c-dependency-vendor-long-name.dll",
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": "appended_section",
+        "pe_fallback_reason": "longer names do not fit in place"
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    },
+    {
+      "source": "/work/input/win-x64/fixture.exe",
+      "sha256": "6440f51a52b854756d652aee73e2bdbc7923fffdd23d1ddc20f91962100fecd5",
+      "destination": "fixture.exe",
+      "kind": "native",
+      "role": "executable",
+      "imports": [
+        {
+          "name": "KERNEL32.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:kernel32.dll"
+          }
+        },
+        {
+          "name": "a.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "a.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-environment-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-heap-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-math-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-private-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-runtime-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-stdio-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        },
+        {
+          "name": "api-ms-win-crt-string-l1-1-0.dll",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "windows:api-ms-win-*.dll"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    }
+  ],
+  "warnings": []
+}
