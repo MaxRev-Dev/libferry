@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "policy_version": 4,
+  "target": "osx-x64",
+  "output_root": "/work/out",
+  "config": {
+    "target": "osx-x64",
+    "output": "/work/out",
+    "seeds": [],
+    "search_roots": [
+      "/work/in"
+    ],
+    "redist_roots": [],
+    "path_mappings": [],
+    "executable_context": null,
+    "policy": {
+      "ids": [],
+      "include": [],
+      "exclude": [],
+      "glibc_floor": "2.35",
+      "rules": []
+    },
+    "rename": {
+      "mode": "none",
+      "suffix": null,
+      "keep": []
+    },
+    "layout": {
+      "library_dir": ".",
+      "executable_dir": ".",
+      "plugin_dir": ".",
+      "data_dir": ".",
+      "macho_identity_style": "rpath"
+    },
+    "allow_pe_signature_loss": false,
+    "allow_macho_signature_loss": true,
+    "extras": []
+  },
+  "files": [
+    {
+      "source": "/work/in/liba.dylib",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "liba.dylib",
+      "kind": "native",
+      "role": "library",
+      "imports": [
+        {
+          "name": "/usr/lib/libSystem.B.dylib",
+          "kind": "normal",
+          "resolution": {
+            "kind": "system",
+            "rule": "macos:/usr/lib/"
+          }
+        },
+        {
+          "name": "@rpath/absent.dylib",
+          "kind": "weak",
+          "resolution": {
+            "kind": "missing_weak",
+            "reason": "not found"
+          }
+        },
+        {
+          "name": "@rpath/normal",
+          "kind": "normal",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libb.dylib"
+          }
+        },
+        {
+          "name": "@rpath/re_export",
+          "kind": "re_export",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libb.dylib"
+          }
+        },
+        {
+          "name": "@rpath/upward",
+          "kind": "upward",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libb.dylib"
+          }
+        },
+        {
+          "name": "@rpath/weak",
+          "kind": "weak",
+          "resolution": {
+            "kind": "bundled",
+            "destination": "libb.dylib"
+          }
+        }
+      ],
+      "edits": {
+        "imports": [
+          {
+            "old_name": "@rpath/normal",
+            "new_name": "@rpath/libb.dylib",
+            "kind": "normal"
+          },
+          {
+            "old_name": "@rpath/re_export",
+            "new_name": "@rpath/libb.dylib",
+            "kind": "re_export"
+          },
+          {
+            "old_name": "@rpath/upward",
+            "new_name": "@rpath/libb.dylib",
+            "kind": "upward"
+          },
+          {
+            "old_name": "@rpath/weak",
+            "new_name": "@rpath/libb.dylib",
+            "kind": "weak"
+          }
+        ],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": "x64",
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": true,
+      "replaces_macho_signature": true
+    },
+    {
+      "source": "/work/in/libb.dylib",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "destination": "libb.dylib",
+      "kind": "native",
+      "role": "library",
+      "imports": [],
+      "edits": {
+        "imports": [],
+        "self_identity": null,
+        "lookup_paths": null,
+        "version_dependencies": [],
+        "select_slice": null,
+        "remove_pe_signature": false,
+        "pe_backend": null
+      },
+      "sign": false,
+      "replaces_macho_signature": false
+    }
+  ],
+  "warnings": []
+}
