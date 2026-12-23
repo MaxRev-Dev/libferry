@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - `Error::kind` tells failures apart, such as invalid settings, a missing dependency, a
@@ -35,7 +37,8 @@ The command line options and the saved plan format are unchanged.
 - `Error` has no public field and no serde support. Use `Error::diagnostic` or
   `Error::into_diagnostic`. `Diagnostic` can be printed and serialized.
 - Most public types are `#[non_exhaustive]`. Use the new constructors instead of struct
-  literals, and add a `_` arm when you match an enum. `ConfigPatch`, `RenamePatch`,
+  literals, and add a `_` arm when you match an enum. Patterns for the variants of
+  `DependencyResolution` also need `..`. `ConfigPatch`, `RenamePatch`,
   `LayoutPatch` and `PolicyPatch` can still be written with `..Default::default()`.
   `FileKind` and `Severity` can still be matched without a `_` arm.
 
@@ -90,7 +93,8 @@ First release.
 - Ad-hoc signing of Mach-O files, and explicit consent before a signature is
   removed or replaced.
 
-[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/MaxRev-Dev/libferry/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MaxRev-Dev/libferry/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MaxRev-Dev/libferry/releases/tag/v0.1.0
