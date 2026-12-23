@@ -128,6 +128,8 @@ fn unusable_inputs() {
     let ws = Workspace::new("linux-x64");
     let error = assert_kind(ws.plan("linux-x64", "absent.so", ""), ErrorKind::Io);
     assert_eq!(error.io_kind(), Some(io::ErrorKind::NotFound));
+    let cause = error.source().unwrap().downcast_ref::<io::Error>();
+    assert_eq!(cause.unwrap().kind(), io::ErrorKind::NotFound);
     fs::write(ws.input("text.so"), "text").unwrap();
     let kind = ErrorKind::UnsupportedInput;
     assert_kind(ws.plan("linux-x64", "text.so", ""), kind);
