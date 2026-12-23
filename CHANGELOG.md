@@ -37,7 +37,8 @@ The command line options and the saved plan format are unchanged.
 - `Error` has no public field and no serde support. Use `Error::diagnostic` or
   `Error::into_diagnostic`. `Diagnostic` can be printed and serialized.
 - Most public types are `#[non_exhaustive]`. Use the new constructors instead of struct
-  literals, and add a `_` arm when you match an enum. `ConfigPatch`, `RenamePatch`,
+  literals, and add a `_` arm when you match an enum. Patterns for the variants of
+  `DependencyResolution` also need `..`. `ConfigPatch`, `RenamePatch`,
   `LayoutPatch` and `PolicyPatch` can still be written with `..Default::default()`.
   `FileKind` and `Severity` can still be matched without a `_` arm.
 
