@@ -1,7 +1,8 @@
 # Rust library
 
-If the version you need is on crates.io, run `cargo add libferry`. Otherwise add it from
-a checkout as a path dependency:
+Run `cargo add libferry` to add the newest version from
+[crates.io](https://crates.io/crates/libferry). To use unreleased changes, add it from a
+checkout as a path dependency:
 
 ```toml
 [dependencies]
